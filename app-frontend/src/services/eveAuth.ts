@@ -2,11 +2,22 @@ import type { EveCharacterSession } from '../types/eve'
 
 const SSO_AUTH_URL = 'https://login.eveonline.com/v2/oauth/authorize/'
 const SSO_TOKEN_URL = 'https://login.eveonline.com/v2/oauth/token'
+const PKCE_STORAGE_KEY = 'eve_oauth_pkce_v1'
+
+interface StoredPkceState {
+  verifier: string
+  state: string
+}
+
+let pendingCallbackPromise: Promise<EveCharacterSession | null> | null = null
 
 function getEnvConfig() {
   const clientId = import.meta.env.VITE_EVE_CLIENT_ID as string | undefined
-  const callbackUrl = (import.meta.env.VITE_EVE_CALLBACK_URL as string | undefined) || 'http://localhost:17444/callback'
-  const scopes = (import.meta.env.VITE_EVE_SCOPES as string | undefined) || 'esi-location.read_location.v1 esi-location.read_online.v1'
+  const callbackUrl =
+    (import.meta.env.VITE_EVE_CALLBACK_URL as string | undefined) || `${window.location.origin}/callback`
+  const scopes =
+    (import.meta.env.VITE_EVE_SCOPES as string | undefined) ||
+    'esi-location.read_location.v1 esi-location.read_online.v1'
   if (!clientId) throw new Error('VITE_EVE_CLIENT_ID mancante nella configurazione ambiente')
   return { clientId, callbackUrl, scopes }
 }
@@ -56,28 +67,12 @@ async function postTokenForm(params: Record<string, string>) {
   }
 }
 
-async function waitForOAuthCallback(expectedState: string, timeoutMs = 120_000): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 450))
-    const res = await fetch('/api/oauth/poll')
-    if (!res.ok) continue
-    const data = (await res.json()) as { status: string; code?: string; state?: string; error?: string }
-    if (data.status === 'error') throw new Error(data.error || 'Errore callback OAuth2')
-    if (data.status === 'done' && data.code) {
-      if (data.state !== expectedState) throw new Error('State OAuth2 non corrispondente')
-      return data.code
-    }
-  }
-  throw new Error('Timeout autenticazione EVE Online')
-}
-
-export async function loginWithEveSso(): Promise<EveCharacterSession> {
+export async function startEveSsoLogin(): Promise<void> {
   const { clientId, callbackUrl, scopes } = getEnvConfig()
   const { verifier, challenge, state } = await createPkcePair()
 
-  const startRes = await fetch('/api/oauth/start', { method: 'POST' })
-  if (!startRes.ok) throw new Error('Impossibile avviare il listener callback su localhost:17444')
+  const pkceState: StoredPkceState = { verifier, state }
+  sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(pkceState))
 
   const authParams = new URLSearchParams({
     response_type: 'code',
@@ -89,27 +84,71 @@ export async function loginWithEveSso(): Promise<EveCharacterSession> {
     state,
   })
 
-  window.open(`${SSO_AUTH_URL}?${authParams.toString()}`, '_blank')
-  const code = await waitForOAuthCallback(state)
+  window.location.assign(`${SSO_AUTH_URL}?${authParams.toString()}`)
+}
 
-  const tokenData = await postTokenForm({
-    grant_type: 'authorization_code',
-    code,
-    client_id: clientId,
-    code_verifier: verifier,
-  })
+export function hasPendingEveCallback(): boolean {
+  return Boolean(pendingCallbackPromise) || window.location.pathname === '/callback'
+}
 
-  const { characterId, characterName } = decodeJwtCharacter(tokenData.access_token)
-  return {
-    characterId,
-    characterName,
-    accessToken: tokenData.access_token,
-    refreshToken: tokenData.refresh_token,
-    expiresAt: Date.now() + tokenData.expires_in * 1000,
-    online: false,
-    currentSystemId: null,
-    previousSystemId: null,
-  }
+export function completeEveSsoCallback(): Promise<EveCharacterSession | null> {
+  if (pendingCallbackPromise) return pendingCallbackPromise
+  if (window.location.pathname !== '/callback') return Promise.resolve(null)
+
+  pendingCallbackPromise = (async () => {
+    const params = new URLSearchParams(window.location.search)
+    const errorParam = params.get('error')
+    const errorDescription = params.get('error_description')
+    const code = params.get('code')
+    const state = params.get('state')
+
+    const rawStored = sessionStorage.getItem(PKCE_STORAGE_KEY)
+    sessionStorage.removeItem(PKCE_STORAGE_KEY)
+    window.history.replaceState({}, '', '/')
+
+    if (errorParam) {
+      throw new Error(errorDescription || errorParam)
+    }
+    if (!code || !state) {
+      throw new Error('Parametri OAuth2 mancanti nella callback EVE')
+    }
+    if (!rawStored) {
+      throw new Error('Sessione PKCE scaduta o mancante')
+    }
+
+    let stored: StoredPkceState
+    try {
+      stored = JSON.parse(rawStored) as StoredPkceState
+    } catch {
+      throw new Error('Stato PKCE non valido')
+    }
+
+    if (stored.state !== state) {
+      throw new Error('State OAuth2 non corrispondente')
+    }
+
+    const { clientId } = getEnvConfig()
+    const tokenData = await postTokenForm({
+      grant_type: 'authorization_code',
+      code,
+      client_id: clientId,
+      code_verifier: stored.verifier,
+    })
+
+    const { characterId, characterName } = decodeJwtCharacter(tokenData.access_token)
+    return {
+      characterId,
+      characterName,
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token,
+      expiresAt: Date.now() + tokenData.expires_in * 1000,
+      online: false,
+      currentSystemId: null,
+      previousSystemId: null,
+    }
+  })()
+
+  return pendingCallbackPromise
 }
 
 export async function refreshEveSession(session: EveCharacterSession): Promise<EveCharacterSession> {

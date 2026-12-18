@@ -49,50 +49,81 @@ public class MapperApiController {
     @PostMapping("/map")
     @Transactional
     public Map<String, Object> saveMap(@RequestBody Map<String, List<Map<String, Object>>> payload) throws Exception {
-        nodeRepo.deleteAll();
-        connectionRepo.deleteAll();
-
         for (Map<String, Object> n : payload.getOrDefault("nodes", List.of())) {
-            nodeRepo.save(SystemNodeEntity.builder()
-                    .id(String.valueOf(n.get("id")))
-                    .solarSystemId(n.get("solarSystemId") instanceof Number num ? num.longValue() : null)
-                    .x(n.get("x") instanceof Number num ? num.doubleValue() : 0)
-                    .y(n.get("y") instanceof Number num ? num.doubleValue() : 0)
-                    .systemClass((String) n.getOrDefault("systemClass", "c3"))
-                    .securityStatus(n.get("securityStatus") instanceof Number num ? num.doubleValue() : null)
-                    .alias((String) n.get("alias"))
-                    .name((String) n.getOrDefault("name", "Unknown"))
-                    .effect((String) n.get("effect"))
-                    .shattered((String) n.get("shattered"))
-                    .status((String) n.get("status"))
-                    .currentLocation(Boolean.TRUE.equals(n.get("isCurrentLocation")))
-                    .home(Boolean.TRUE.equals(n.get("isHome")))
-                    .hasStructure(Boolean.TRUE.equals(n.get("hasStructure")))
-                    .danger(Boolean.TRUE.equals(n.get("isDanger")))
-                    .badge((String) n.get("badge"))
-                    .staticsJson(n.containsKey("statics") ? objectMapper.writeValueAsString(n.get("statics")) : null)
-                    .wanderingJson(n.containsKey("wandering") ? objectMapper.writeValueAsString(n.get("wandering")) : null)
-                    .planetsJson(n.containsKey("planets") ? objectMapper.writeValueAsString(n.get("planets")) : null)
-                    .build());
+            String id = String.valueOf(n.get("id"));
+            boolean isNew = !nodeRepo.existsById(id);
+            SystemNodeEntity entity = nodeRepo.findById(id).orElseGet(SystemNodeEntity::new);
+            entity.setId(id);
+            entity.setSolarSystemId(n.get("solarSystemId") instanceof Number num ? num.longValue() : entity.getSolarSystemId());
+            entity.setX(n.get("x") instanceof Number num ? num.doubleValue() : entity.getX());
+            entity.setY(n.get("y") instanceof Number num ? num.doubleValue() : entity.getY());
+            entity.setSystemClass((String) n.getOrDefault("systemClass", entity.getSystemClass() != null ? entity.getSystemClass() : "c3"));
+            entity.setSecurityStatus(n.get("securityStatus") instanceof Number num ? num.doubleValue() : entity.getSecurityStatus());
+            entity.setAlias((String) n.get("alias"));
+            entity.setName((String) n.getOrDefault("name", entity.getName() != null ? entity.getName() : "Unknown"));
+            entity.setEffect((String) n.get("effect"));
+            entity.setShattered((String) n.get("shattered"));
+            entity.setStatus((String) n.get("status"));
+            if (isNew) {
+                entity.setCurrentLocation(Boolean.TRUE.equals(n.get("isCurrentLocation")));
+            }
+            entity.setHome(Boolean.TRUE.equals(n.get("isHome")));
+            entity.setHasStructure(Boolean.TRUE.equals(n.get("hasStructure")));
+            entity.setDanger(Boolean.TRUE.equals(n.get("isDanger")));
+            entity.setBadge((String) n.get("badge"));
+            if (n.containsKey("statics")) {
+                entity.setStaticsJson(objectMapper.writeValueAsString(n.get("statics")));
+            }
+            if (n.containsKey("wandering")) {
+                entity.setWanderingJson(objectMapper.writeValueAsString(n.get("wandering")));
+            }
+            if (n.containsKey("planets")) {
+                entity.setPlanetsJson(objectMapper.writeValueAsString(n.get("planets")));
+            }
+            nodeRepo.save(entity);
         }
 
         for (Map<String, Object> c : payload.getOrDefault("connections", List.of())) {
-            connectionRepo.save(SystemConnectionEntity.builder()
-                    .id(String.valueOf(c.get("id")))
-                    .nodeA(String.valueOf(c.get("a")))
-                    .nodeB(String.valueOf(c.get("b")))
-                    .connectionType((String) c.getOrDefault("connectionType", "wormhole"))
-                    .whCode((String) c.get("whCode"))
-                    .lifetime((String) c.get("lifetime"))
-                    .mass((String) c.get("mass"))
-                    .minExpiresAt(c.get("minExpiresAt") instanceof Number num ? num.longValue() : null)
-                    .maxExpiresAt(c.get("maxExpiresAt") instanceof Number num ? num.longValue() : null)
-                    .lastObsAt(c.get("lastObsAt") instanceof Number num ? num.longValue() : null)
-                    .observedState((String) c.get("observedState"))
-                    .build());
+            String id = String.valueOf(c.get("id"));
+            SystemConnectionEntity entity = connectionRepo.findById(id).orElseGet(SystemConnectionEntity::new);
+            entity.setId(id);
+            entity.setNodeA(String.valueOf(c.get("a")));
+            entity.setNodeB(String.valueOf(c.get("b")));
+            entity.setConnectionType((String) c.getOrDefault("connectionType", "wormhole"));
+            entity.setWhCode((String) c.get("whCode"));
+            entity.setLifetime((String) c.get("lifetime"));
+            entity.setMass((String) c.get("mass"));
+            entity.setMinExpiresAt(c.get("minExpiresAt") instanceof Number num ? num.longValue() : null);
+            entity.setMaxExpiresAt(c.get("maxExpiresAt") instanceof Number num ? num.longValue() : null);
+            entity.setLastObsAt(c.get("lastObsAt") instanceof Number num ? num.longValue() : null);
+            entity.setObservedState((String) c.get("observedState"));
+            connectionRepo.save(entity);
         }
 
         return Map.of("ok", true);
+    }
+
+    @DeleteMapping("/map/nodes/{id}")
+    @Transactional
+    public void deleteNode(@PathVariable String id) {
+        if (nodeRepo.existsById(id)) {
+            nodeRepo.deleteById(id);
+        }
+    }
+
+    @DeleteMapping("/map/edges/{id}")
+    @Transactional
+    public void deleteEdge(@PathVariable String id) {
+        if (connectionRepo.existsById(id)) {
+            connectionRepo.deleteById(id);
+        }
+    }
+
+    @DeleteMapping("/map")
+    @Transactional
+    public void clearMap() {
+        connectionRepo.deleteAll();
+        nodeRepo.deleteAll();
     }
 
     @GetMapping("/tracker/characters")

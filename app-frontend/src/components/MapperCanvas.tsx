@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEveTracker } from '../hooks/useEveTracker'
 import { createRope, ropeToSvgPath, stepRope, type Rect, type RopeState, type Vec2 } from '../physics/rope'
 import { checkStargateLink } from '../services/systemResolver'
-import type { ResolvedSystem } from '../types/eve'
 import { canonicalEdgeId, type ConnectionType, type RopeConnection, type SystemNodeData, type WhObservedState } from '../types/mapper'
 import { computePortsByNode } from '../utils/ports'
 import { applyWhShowInfo } from '../utils/whShowInfo'
@@ -13,6 +12,7 @@ import { WhInspectPopover } from './WhInspectPopover'
 import './MapperCanvas.css'
 
 const MAP_STORAGE_KEY = 'wh_mapper_map_v3'
+const MAP_POLL_MS = 4_000
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 2.0
 
@@ -94,6 +94,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const viewportRef = useRef(viewport)
   const nodeElsRef = useRef(new Map<string, HTMLDivElement>())
   const spaceDownRef = useRef(false)
+  const dirtyRef = useRef(false)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000)
@@ -211,11 +212,12 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     }
   }, [])
 
-  // Persist to localStorage & eve_mapper.db (debounced)
+  // Persist to localStorage & backend (debounced, only on local edits)
   useEffect(() => {
     localStorage.setItem(MAP_STORAGE_KEY, JSON.stringify({ nodes, connections }))
-    if (!dbHydrated) return
+    if (!dbHydrated || !dirtyRef.current) return
     const timer = window.setTimeout(() => {
+      dirtyRef.current = false
       fetch('/api/map', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -224,6 +226,42 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     }, 250)
     return () => window.clearTimeout(timer)
   }, [nodes, connections, dbHydrated])
+
+  // Periodic lightweight sync from backend (source of truth for ESI polling)
+  useEffect(() => {
+    if (!dbHydrated) return
+    let cancelled = false
+
+    const pollMap = async () => {
+      if (cancelled || dragNodeRef.current || dirtyRef.current) return
+      try {
+        const res = await fetch('/api/map')
+        if (!res.ok || cancelled || dragNodeRef.current || dirtyRef.current) return
+        const data = (await res.json()) as { nodes?: SystemNodeData[]; connections?: unknown[] }
+        const serverNodes = data.nodes ?? []
+        const serverConnections = normalizeConnections(data.connections ?? [])
+
+        setNodes((prev) => {
+          const draggingId = dragNodeRef.current?.id
+          if (!draggingId) return serverNodes
+          const liveDragged = prev.find((n) => n.id === draggingId)
+          if (!liveDragged) return serverNodes
+          return serverNodes.map((n) => (n.id === draggingId ? { ...n, x: liveDragged.x, y: liveDragged.y } : n))
+        })
+        setConnections(serverConnections)
+      } catch {
+        // ignore transient polling errors
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      void pollMap()
+    }, MAP_POLL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [dbHydrated])
 
   const addUndirectedEdge = useCallback(async (id1: string, id2: string, sysId1?: number, sysId2?: number) => {
     if (id1 === id2) return
@@ -254,69 +292,11 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           }
         : { id, a, b, connectionType }
 
+    dirtyRef.current = true
     setConnections((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, newEdge]))
   }, [])
 
-  const handleSystemVisit = useCallback(
-    (resolved: ResolvedSystem, previousSystemId: number | null) => {
-      const currentNodes = nodesRef.current
-      const prevNode = previousSystemId
-        ? currentNodes.find((n) => n.solarSystemId === previousSystemId)
-        : undefined
-      const existing = currentNodes.find(
-        (n) =>
-          n.solarSystemId === resolved.solarSystemId ||
-          n.name.toLowerCase() === resolved.name.toLowerCase(),
-      )
-
-      const targetId = existing ? existing.id : `sys-${resolved.solarSystemId}`
-
-      setNodes((prev) => {
-        const found = prev.find((n) => n.id === targetId)
-        if (found) {
-          return prev.map((n) =>
-            n.id === targetId
-              ? {
-                  ...n,
-                  solarSystemId: resolved.solarSystemId,
-                  systemClass: resolved.systemClass,
-                  securityStatus: resolved.securityStatus ?? n.securityStatus,
-                  statics: n.statics?.length ? n.statics : resolved.statics,
-                  effect: n.effect && n.effect !== 'No Effect' ? n.effect : resolved.effect,
-                  shattered: n.shattered && n.shattered !== 'none' ? n.shattered : resolved.shattered,
-                  planets: n.planets ?? resolved.planets,
-                  isCurrentLocation: true,
-                }
-              : { ...n, isCurrentLocation: false },
-          )
-        }
-
-        const newNode: SystemNodeData = {
-          id: targetId,
-          solarSystemId: resolved.solarSystemId,
-          x: prevNode ? prevNode.x + 340 : 100 + (prev.length % 4) * 34,
-          y: prevNode ? prevNode.y + 42 : 90 + (prev.length % 4) * 38,
-          systemClass: resolved.systemClass,
-          securityStatus: resolved.securityStatus,
-          name: resolved.name,
-          statics: resolved.statics,
-          effect: resolved.effect,
-          shattered: resolved.shattered,
-          planets: resolved.planets,
-          isCurrentLocation: true,
-        }
-
-        return [...prev.map((n) => ({ ...n, isCurrentLocation: false })), newNode]
-      })
-
-      if (prevNode && prevNode.id !== targetId) {
-        void addUndirectedEdge(prevNode.id, targetId, prevNode.solarSystemId, resolved.solarSystemId)
-      }
-    },
-    [addUndirectedEdge],
-  )
-
-  const eve = useEveTracker({ onSystemVisit: handleSystemVisit })
+  const eve = useEveTracker()
 
   const pathElsRef = useRef(new Map<string, SVGPathElement>())
   const checkBadgeElsRef = useRef(new Map<string, SVGGElement>())
@@ -473,6 +453,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         const z = viewportRef.current.zoom
         const x = origX + (e.clientX - startX) / z
         const y = origY + (e.clientY - startY) / z
+        dirtyRef.current = true
         setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, x, y } : n)))
       }
 
@@ -494,15 +475,18 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
 
   const removeConnection = useCallback((id: string) => {
     setConnections((prev) => prev.filter((c) => c.id !== id))
+    fetch(`/api/map/edges/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {})
   }, [])
 
   const handleApplyShowInfo = useCallback((edgeId: string, rawText: string) => {
     const ts = Date.now()
     setNow(ts)
+    dirtyRef.current = true
     setConnections((prev) => prev.map((c) => (c.id === edgeId ? applyWhShowInfo(c, rawText, ts) : c)))
   }, [])
 
   const addNode = useCallback((partial: Omit<SystemNodeData, 'id' | 'x' | 'y'>) => {
+    dirtyRef.current = true
     setNodes((prev) => {
       const idx = prev.length
       const center = screenToWorld(window.innerWidth * 0.5, window.innerHeight * 0.5)
@@ -519,9 +503,11 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   }, [screenToWorld])
 
   const clearMap = useCallback(() => {
+    dirtyRef.current = false
     setNodes([])
     setConnections([])
     localStorage.removeItem(MAP_STORAGE_KEY)
+    fetch('/api/map', { method: 'DELETE' }).catch(() => {})
   }, [])
 
   const fitView = useCallback(() => {

@@ -31,7 +31,12 @@ services:
       VITE_EVE_CLIENT_ID: ${VITE_EVE_CLIENT_ID:-}
 
   app-frontend:
-    build: ./app-frontend
+    build:
+      context: ./app-frontend
+      args:
+        VITE_EVE_CLIENT_ID: ${VITE_EVE_CLIENT_ID:-79988587909f4652b84641741d1b907d}
+        VITE_EVE_CALLBACK_URL: ${VITE_EVE_CALLBACK_URL:-https://app.sysmapper.fyi/callback}
+        VITE_EVE_SCOPES: ${VITE_EVE_SCOPES:-esi-location.read_location.v1 esi-location.read_online.v1}
     restart: unless-stopped
 
   caddy:

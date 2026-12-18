@@ -3,8 +3,15 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+ARG VITE_EVE_CLIENT_ID
+ARG VITE_EVE_CALLBACK_URL
+ARG VITE_EVE_SCOPES
+ENV VITE_EVE_CLIENT_ID=$VITE_EVE_CLIENT_ID
+ENV VITE_EVE_CALLBACK_URL=$VITE_EVE_CALLBACK_URL
+ENV VITE_EVE_SCOPES=$VITE_EVE_SCOPES
 RUN npm run build
 
 FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /usr/share/caddy
 EXPOSE 80
