@@ -9,7 +9,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sysmapper} -d ${POSTGRES_DB:-sysmapper}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sysmapper} -d ${POSTGRES_DB:-sysmapper}" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -20,14 +20,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    env_file:
+      - .env
+      - eve_client.env
     environment:
       DB_HOST: ${DB_HOST:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-sysmapper}
       POSTGRES_USER: ${POSTGRES_USER:-sysmapper}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sysmapper}
       VITE_EVE_CLIENT_ID: ${VITE_EVE_CLIENT_ID:-}
-    ports:
-      - "8080:8080"
 
   app-frontend:
     build: ./app-frontend
