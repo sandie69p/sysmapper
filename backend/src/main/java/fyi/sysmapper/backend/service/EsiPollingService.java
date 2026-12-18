@@ -16,7 +16,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.Arrays;
 import java.util.List;
@@ -59,11 +61,7 @@ public class EsiPollingService {
         }
         ensureValidToken(session);
 
-        JsonNode onlineNode = restClient.get()
-                .uri(ESI_BASE + "/characters/{id}/online/", session.getCharacterId())
-                .header("Authorization", "Bearer " + session.getAccessToken())
-                .retrieve()
-                .body(JsonNode.class);
+        JsonNode onlineNode = getEsiWithAuthRetry(session, "/characters/{id}/online/");
 
         boolean isOnline = onlineNode != null && onlineNode.path("online").asBoolean(false);
         session.setOnline(isOnline);
@@ -73,11 +71,7 @@ public class EsiPollingService {
             return;
         }
 
-        JsonNode locNode = restClient.get()
-                .uri(ESI_BASE + "/characters/{id}/location/", session.getCharacterId())
-                .header("Authorization", "Bearer " + session.getAccessToken())
-                .retrieve()
-                .body(JsonNode.class);
+        JsonNode locNode = getEsiWithAuthRetry(session, "/characters/{id}/location/");
 
         if (locNode == null || !locNode.has("solar_system_id")) {
             sessionRepo.save(session);
@@ -121,13 +115,45 @@ public class EsiPollingService {
         return (mapId == null || mapId.isBlank()) ? "default" : mapId.trim();
     }
 
+    private JsonNode getEsiWithAuthRetry(CharacterSessionEntity session, String path) {
+        try {
+            return restClient.get()
+                    .uri(ESI_BASE + path, session.getCharacterId())
+                    .header("Authorization", "Bearer " + session.getAccessToken())
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (HttpClientErrorException.Unauthorized ex) {
+            log.info("ESI returned 401 Unauthorized for character {} on {}, refreshing OAuth2 token...",
+                    session.getCharacterId(), path);
+            refreshAccessToken(session);
+            return restClient.get()
+                    .uri(ESI_BASE + path, session.getCharacterId())
+                    .header("Authorization", "Bearer " + session.getAccessToken())
+                    .retrieve()
+                    .body(JsonNode.class);
+        }
+    }
+
     private void ensureValidToken(CharacterSessionEntity session) {
         long now = System.currentTimeMillis();
-        if (session.getExpiresAt() != null && now < session.getExpiresAt() - 60_000L) {
+        boolean hasToken = session.getAccessToken() != null && !session.getAccessToken().isBlank();
+        boolean notExpiringSoon = session.getExpiresAt() != null && now < session.getExpiresAt() - 60_000L;
+        if (hasToken && notExpiringSoon) {
             return;
         }
-        if (eveClientId == null || eveClientId.isBlank() || session.getRefreshToken() == null) {
-            return;
+        refreshAccessToken(session);
+    }
+
+    private void refreshAccessToken(CharacterSessionEntity session) {
+        if (eveClientId == null || eveClientId.isBlank()) {
+            log.error("Cannot refresh EVE OAuth2 token for character {}: app.eve.client-id (VITE_EVE_CLIENT_ID / EVE_CLIENT_ID) is blank",
+                    session.getCharacterId());
+            throw new IllegalStateException("EVE client-id not configured");
+        }
+        if (session.getRefreshToken() == null || session.getRefreshToken().isBlank()) {
+            log.warn("Cannot refresh EVE OAuth2 token for character {}: refreshToken is missing",
+                    session.getCharacterId());
+            throw new IllegalStateException("Refresh token missing");
         }
 
         var form = new LinkedMultiValueMap<String, String>();
@@ -135,21 +161,35 @@ public class EsiPollingService {
         form.add("refresh_token", session.getRefreshToken());
         form.add("client_id", eveClientId);
 
-        JsonNode tokenRes = restClient.post()
-                .uri(SSO_TOKEN_URL)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .body(form)
-                .retrieve()
-                .body(JsonNode.class);
-
-        if (tokenRes != null && tokenRes.has("access_token")) {
-            session.setAccessToken(tokenRes.get("access_token").asText());
-            if (tokenRes.has("refresh_token")) {
-                session.setRefreshToken(tokenRes.get("refresh_token").asText());
-            }
-            long expiresIn = tokenRes.path("expires_in").asLong(1199);
-            session.setExpiresAt(now + expiresIn * 1000L);
+        JsonNode tokenRes;
+        try {
+            tokenRes = restClient.post()
+                    .uri(SSO_TOKEN_URL)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException ex) {
+            log.error("EVE SSO token refresh failed for character {} (HTTP {}): {}",
+                    session.getCharacterId(), ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw ex;
         }
+
+        if (tokenRes == null || !tokenRes.has("access_token")) {
+            log.error("EVE SSO token refresh returned empty/invalid payload for character {}: {}",
+                    session.getCharacterId(), tokenRes);
+            throw new IllegalStateException("Invalid EVE SSO refresh response");
+        }
+
+        long now = System.currentTimeMillis();
+        session.setAccessToken(tokenRes.get("access_token").asText());
+        if (tokenRes.has("refresh_token") && !tokenRes.get("refresh_token").asText("").isBlank()) {
+            session.setRefreshToken(tokenRes.get("refresh_token").asText());
+        }
+        long expiresIn = tokenRes.path("expires_in").asLong(1199);
+        session.setExpiresAt(now + expiresIn * 1000L);
+        sessionRepo.save(session);
+        log.info("Refreshed EVE OAuth2 token for character {} (expires in {}s)", session.getCharacterId(), expiresIn);
     }
 
     private void handleSystemTransition(Long prevSystemId, long newSystemId, String mapId) {

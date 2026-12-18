@@ -15,6 +15,6 @@ spring:
 
 app:
   eve:
-    client-id: ${VITE_EVE_CLIENT_ID:}
+    client-id: ${VITE_EVE_CLIENT_ID:${EVE_CLIENT_ID:}}
   polling:
     interval-ms: 5000
