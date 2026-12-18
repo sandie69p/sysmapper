@@ -13,10 +13,15 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -28,8 +33,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
+import java.util.zip.GZIPInputStream;
 
 @Service
 @RequiredArgsConstructor
@@ -71,7 +77,9 @@ public class SystemCatalogService {
 
     private void initializeCatalog() {
         try {
-            if (catalogRepo.count() > 0) {
+            long existingCount = catalogRepo.count();
+            if (existingCount > 0) {
+                log.info("Found {} existing systems in PostgreSQL system_catalog, loading into cache...", existingCount);
                 loadFromDatabase();
                 return;
             }
@@ -96,21 +104,22 @@ public class SystemCatalogService {
 
     private void importFromSdeAndAnoik() throws Exception {
         log.info("Importing EVE SDE and Anoik.is static catalog into PostgreSQL...");
-        JsonNode sdeIndex = fetchJson(SDE_INDEX_URL);
-        JsonNode anoikData = fetchJson(ANOIK_STATIC_URL);
+        JsonNode sdeIndex = fetchJson(SDE_INDEX_URL, "SDE index");
+        JsonNode anoikData = fetchJson(ANOIK_STATIC_URL, "Anoik.is static.json");
 
         Map<Long, String> regions = new HashMap<>();
-        String regionsUrl = sdeIndex.path("tables").path("mapRegions").path("jsonl").path("url").asText();
-        streamJsonl(regionsUrl, row -> {
+        String regionsUrl = requireTableJsonlUrl(sdeIndex, "mapRegions");
+        streamJsonl(regionsUrl, "SDE mapRegions", row -> {
             long id = row.has("regionID") ? row.get("regionID").asLong() : row.path("_key").asLong(-1);
             if (id > 0) {
                 regions.put(id, row.path("name").path("en").asText("Unknown"));
             }
         });
+        log.info("Parsed {} regions from SDE mapRegions", regions.size());
 
         Map<Long, Map<String, Integer>> planetsBySystem = new HashMap<>();
-        String planetsUrl = sdeIndex.path("tables").path("mapPlanets").path("jsonl").path("url").asText();
-        streamJsonl(planetsUrl, row -> {
+        String planetsUrl = requireTableJsonlUrl(sdeIndex, "mapPlanets");
+        streamJsonl(planetsUrl, "SDE mapPlanets", row -> {
             int typeId = row.path("typeID").asInt(-1);
             String planetType = PLANET_TYPE_MAP.get(typeId);
             if (planetType == null) return;
@@ -120,6 +129,7 @@ public class SystemCatalogService {
                     .computeIfAbsent(sysId, k -> new LinkedHashMap<>())
                     .merge(planetType, 1, Integer::sum);
         });
+        log.info("Parsed planet compositions for {} systems from SDE mapPlanets", planetsBySystem.size());
 
         Map<Long, AnoikEntry> anoikById = new HashMap<>();
         JsonNode whDefs = anoikData.path("wormholes");
@@ -143,14 +153,21 @@ public class SystemCatalogService {
                 }
                 anoikById.put(solarSystemId, new AnoikEntry(whClass, effect, statics));
             });
+        } else {
+            log.warn("Anoik.is static.json missing 'systems' object");
         }
+        log.info("Parsed {} wormhole systems from Anoik.is", anoikById.size());
 
         List<SystemCatalogEntity> systemBatch = new ArrayList<>(1000);
-        String systemsUrl = sdeIndex.path("tables").path("mapSolarSystems").path("jsonl").path("url").asText();
-        streamJsonl(systemsUrl, row -> {
+        AtomicInteger skippedSystems = new AtomicInteger();
+        String systemsUrl = requireTableJsonlUrl(sdeIndex, "mapSolarSystems");
+        streamJsonl(systemsUrl, "SDE mapSolarSystems", row -> {
             long id = row.has("solarSystemID") ? row.get("solarSystemID").asLong() : row.path("_key").asLong(-1);
             String name = row.path("name").path("en").asText("");
-            if (id <= 0 || name.isBlank()) return;
+            if (id <= 0 || name.isBlank()) {
+                skippedSystems.incrementAndGet();
+                return;
+            }
 
             double sec = row.path("securityStatus").asDouble(0.0);
             long regionId = row.path("regionID").asLong(-1);
@@ -191,13 +208,20 @@ public class SystemCatalogService {
         if (!systemBatch.isEmpty()) {
             catalogRepo.saveAll(systemBatch);
         }
+        if (skippedSystems.get() > 0) {
+            log.warn("Skipped {} rows in mapSolarSystems due to missing id/name", skippedSystems.get());
+        }
 
         Map<String, StargateJumpEntity> gateBatch = new LinkedHashMap<>();
-        String stargatesUrl = sdeIndex.path("tables").path("mapStargates").path("jsonl").path("url").asText();
-        streamJsonl(stargatesUrl, row -> {
+        AtomicInteger skippedGates = new AtomicInteger();
+        String stargatesUrl = requireTableJsonlUrl(sdeIndex, "mapStargates");
+        streamJsonl(stargatesUrl, "SDE mapStargates", row -> {
             long fromId = row.path("solarSystemID").asLong(-1);
             long toId = row.path("destination").path("solarSystemID").asLong(-1);
-            if (fromId <= 0 || toId <= 0 || fromId == toId) return;
+            if (fromId <= 0 || toId <= 0 || fromId == toId) {
+                skippedGates.incrementAndGet();
+                return;
+            }
             long a = Math.min(fromId, toId);
             long b = Math.max(fromId, toId);
             String edgeKey = a + "--" + b;
@@ -212,40 +236,84 @@ public class SystemCatalogService {
         if (!gateBatch.isEmpty()) {
             stargateRepo.saveAll(gateBatch.values());
         }
+        if (skippedGates.get() > 0) {
+            log.warn("Skipped {} rows in mapStargates due to missing solarSystemID/destination", skippedGates.get());
+        }
 
         log.info("Imported {} systems and {} stargate links into PostgreSQL", byId.size(), stargateEdges.size());
     }
 
-    private JsonNode fetchJson(String url) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(30))
-                .GET()
-                .build();
-        HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() < 200 || res.statusCode() >= 300) {
-            throw new IllegalStateException("HTTP " + res.statusCode() + " from " + url);
+    private String requireTableJsonlUrl(JsonNode sdeIndex, String tableName) {
+        String url = sdeIndex.path("tables").path(tableName).path("jsonl").path("url").asText("");
+        if (url.isBlank()) {
+            throw new IllegalStateException("Missing tables." + tableName + ".jsonl.url in SDE index");
         }
-        return objectMapper.readTree(res.body());
+        return url;
     }
 
-    private void streamJsonl(String url, Consumer<JsonNode> onRecord) throws Exception {
+    private JsonNode fetchJson(String url, String label) throws Exception {
+        log.info("Fetching {} from {}", label, url);
         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(120))
+                .timeout(Duration.ofSeconds(30))
+                .header("Accept-Encoding", "gzip")
                 .GET()
                 .build();
-        HttpResponse<Stream<String>> res = httpClient.send(req, HttpResponse.BodyHandlers.ofLines());
+        HttpResponse<InputStream> res = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        String encoding = res.headers().firstValue("Content-Encoding").orElse("identity");
+        log.info("Response for {}: HTTP {} (Content-Encoding: {})", label, res.statusCode(), encoding);
+
         if (res.statusCode() < 200 || res.statusCode() >= 300) {
             throw new IllegalStateException("HTTP " + res.statusCode() + " from " + url);
         }
-        try (Stream<String> lines = res.body()) {
-            lines.forEach(line -> {
-                if (line == null || line.isBlank()) return;
+
+        try (InputStream decoded = openDecodedStream(res.body(), encoding)) {
+            byte[] bytes = decoded.readAllBytes();
+            log.info("Downloaded {} bytes for {}", bytes.length, label);
+            return objectMapper.readTree(bytes);
+        }
+    }
+
+    private void streamJsonl(String url, String label, Consumer<JsonNode> onRecord) throws Exception {
+        log.info("Streaming {} from {}", label, url);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(120))
+                .header("Accept-Encoding", "gzip")
+                .GET()
+                .build();
+        HttpResponse<InputStream> res = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        String encoding = res.headers().firstValue("Content-Encoding").orElse("identity");
+        log.info("Response for {}: HTTP {} (Content-Encoding: {})", label, res.statusCode(), encoding);
+
+        if (res.statusCode() < 200 || res.statusCode() >= 300) {
+            throw new IllegalStateException("HTTP " + res.statusCode() + " from " + url);
+        }
+
+        int lineCount = 0;
+        int parseErrors = 0;
+        try (InputStream decoded = openDecodedStream(res.body(), encoding);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(decoded, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                lineCount++;
                 try {
                     onRecord.accept(objectMapper.readTree(line));
-                } catch (Exception ignored) {
+                } catch (Exception ex) {
+                    parseErrors++;
+                    if (parseErrors <= 3) {
+                        log.warn("JSONL parse error in {} at line {}: {}", label, lineCount, ex.getMessage());
+                    }
                 }
-            });
+            }
         }
+        log.info("Finished streaming {}: {} lines read, {} parse errors", label, lineCount, parseErrors);
+    }
+
+    private InputStream openDecodedStream(InputStream raw, String contentEncoding) throws IOException {
+        if (contentEncoding != null && contentEncoding.toLowerCase(Locale.ROOT).contains("gzip")) {
+            return new GZIPInputStream(raw);
+        }
+        return raw;
     }
 
     public Optional<SystemCatalogEntity> findById(long solarSystemId) {
@@ -318,7 +386,8 @@ public class SystemCatalogService {
         if (rawJson == null || rawJson.isBlank()) return;
         try {
             target.put(key, objectMapper.readValue(rawJson, new TypeReference<>() {}));
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            log.warn("Failed to parse JSON field '{}' for catalog DTO: {}", key, ex.getMessage());
         }
     }
 
