@@ -2,6 +2,7 @@ package fyi.sysmapper.backend.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.SystemCatalogEntity;
 import fyi.sysmapper.backend.entity.SystemConnectionEntity;
 import fyi.sysmapper.backend.entity.SystemNodeEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
@@ -32,6 +33,7 @@ public class EsiPollingService {
     private final CharacterSessionRepository sessionRepo;
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
+    private final SystemCatalogService catalogService;
 
     @Value("${app.eve.client-id:}")
     private String eveClientId;
@@ -134,22 +136,53 @@ public class EsiPollingService {
             Arrays.sort(pair);
             String edgeId = pair[0] + "--" + pair[1];
             if (!connectionRepo.existsById(edgeId)) {
-                long now = System.currentTimeMillis();
-                connectionRepo.save(SystemConnectionEntity.builder()
-                        .id(edgeId)
-                        .nodeA(pair[0])
-                        .nodeB(pair[1])
-                        .connectionType("wormhole")
-                        .observedState("decay")
-                        .minExpiresAt(now + 4 * HOUR_MS)
-                        .maxExpiresAt(now + 24 * HOUR_MS)
-                        .lastObsAt(now)
-                        .build());
+                boolean isStargate = prevSystemId != null && catalogService.hasStargateLink(prevSystemId, newSystemId);
+                if (isStargate) {
+                    connectionRepo.save(SystemConnectionEntity.builder()
+                            .id(edgeId)
+                            .nodeA(pair[0])
+                            .nodeB(pair[1])
+                            .connectionType("stargate")
+                            .build());
+                } else {
+                    long now = System.currentTimeMillis();
+                    connectionRepo.save(SystemConnectionEntity.builder()
+                            .id(edgeId)
+                            .nodeA(pair[0])
+                            .nodeB(pair[1])
+                            .connectionType("wormhole")
+                            .observedState("decay")
+                            .minExpiresAt(now + 4 * HOUR_MS)
+                            .maxExpiresAt(now + 24 * HOUR_MS)
+                            .lastObsAt(now)
+                            .build());
+                }
             }
         }
     }
 
     private SystemNodeEntity createNodeFromEsi(long solarSystemId, SystemNodeEntity prevNode) {
+        double x = prevNode != null ? prevNode.getX() + 340 : 120;
+        double y = prevNode != null ? prevNode.getY() + 42 : 100;
+
+        SystemCatalogEntity catalog = catalogService.findById(solarSystemId).orElse(null);
+        if (catalog != null) {
+            return nodeRepo.save(SystemNodeEntity.builder()
+                    .id("sys-" + solarSystemId)
+                    .solarSystemId(solarSystemId)
+                    .x(x)
+                    .y(y)
+                    .systemClass(catalog.getSystemClass())
+                    .securityStatus(catalog.getSecurityStatus())
+                    .name(catalog.getName())
+                    .effect(catalog.getEffect())
+                    .shattered(catalog.getShattered())
+                    .staticsJson(catalog.getStaticsJson())
+                    .planetsJson(catalog.getPlanetsJson())
+                    .currentLocation(true)
+                    .build());
+        }
+
         JsonNode sysInfo = restClient.get()
                 .uri(ESI_BASE + "/universe/systems/{id}/", solarSystemId)
                 .retrieve()
@@ -158,9 +191,6 @@ public class EsiPollingService {
         String name = sysInfo != null ? sysInfo.path("name").asText("System " + solarSystemId) : "System " + solarSystemId;
         double sec = sysInfo != null ? sysInfo.path("security_status").asDouble(0.0) : 0.0;
         String sysClass = inferClass(solarSystemId, name, sec);
-
-        double x = prevNode != null ? prevNode.getX() + 340 : 120;
-        double y = prevNode != null ? prevNode.getY() + 42 : 100;
 
         return nodeRepo.save(SystemNodeEntity.builder()
                 .id("sys-" + solarSystemId)
