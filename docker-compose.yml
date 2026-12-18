@@ -28,7 +28,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-sysmapper}
       POSTGRES_USER: ${POSTGRES_USER:-sysmapper}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sysmapper}
-      VITE_EVE_CLIENT_ID: ${VITE_EVE_CLIENT_ID:-}
 
   app-frontend:
     build:
