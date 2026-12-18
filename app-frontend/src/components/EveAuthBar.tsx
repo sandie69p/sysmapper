@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { EveCharacterSession } from '../types/eve'
 import './EveAuthBar.css'
 
@@ -9,6 +10,7 @@ interface EveAuthBarProps {
   onSelectCharacter: (id: number) => void
   onConnect: () => void
   onDisconnect: (id: number) => void
+  children?: ReactNode
 }
 
 export function EveAuthBar({
@@ -19,6 +21,7 @@ export function EveAuthBar({
   onSelectCharacter,
   onConnect,
   onDisconnect,
+  children,
 }: EveAuthBarProps) {
   return (
     <div className="eve-auth-bar">
@@ -71,6 +74,7 @@ export function EveAuthBar({
           {connecting ? 'Waiting SSO...' : 'Connect EVE'}
         </button>
       )}
+      {children}
       {error && <span className="eve-auth-error" title={error}>{error}</span>}
     </div>
   )

@@ -9,6 +9,9 @@ export interface EveCharacterSession {
   online: boolean
   currentSystemId: number | null
   previousSystemId: number | null
+  corporationId?: number | null
+  allianceId?: number | null
+  activeMapId?: string | null
 }
 
 export interface ResolvedSystem {

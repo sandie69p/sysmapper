@@ -1,0 +1,184 @@
+.workspace-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 10, 14, 0.72);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-modal {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  background: #181a20;
+  color: #f3f4f6;
+  border: 1px solid #2e323c;
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  padding: 16px;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.workspace-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.workspace-modal__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.workspace-modal__close {
+  background: transparent;
+  border: none;
+  color: #9ca3af;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.workspace-modal__close:hover {
+  color: #f3f4f6;
+}
+
+.workspace-modal__tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.workspace-modal__tab {
+  flex: 1;
+  background: #111318;
+  color: #9ca3af;
+  border: 1px solid #2e323c;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-modal__tab--active {
+  background: #232732;
+  color: #f0a429;
+  border-color: #f0a429;
+}
+
+.workspace-modal__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.workspace-modal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workspace-modal__field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9ca3af;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.workspace-modal__field input,
+.workspace-modal__field select {
+  background: #111318;
+  color: #f3f4f6;
+  border: 1px solid #2e323c;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.workspace-modal__field input:focus,
+.workspace-modal__field select:focus {
+  border-color: #f0a429;
+}
+
+.workspace-modal__submit {
+  background: #f0a429;
+  color: #111318;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.workspace-modal__submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.workspace-modal__error {
+  font-size: 11.5px;
+  color: #e05252;
+  background: rgba(224, 82, 82, 0.12);
+  border: 1px solid rgba(224, 82, 82, 0.3);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.workspace-modal__invite-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #111318;
+  border: 1px solid #2e323c;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.workspace-modal__invite-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: #3ecf5a;
+  letter-spacing: 0.08em;
+}
+
+.workspace-modal__copy-btn {
+  background: #232732;
+  color: #f3f4f6;
+  border: 1px solid #3a404e;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-modal__copy-btn:hover {
+  border-color: #f0a429;
+}
+
+.workspace-modal__groups {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #2e323c;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workspace-modal__groups-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9ca3af;
+  text-transform: uppercase;
+}

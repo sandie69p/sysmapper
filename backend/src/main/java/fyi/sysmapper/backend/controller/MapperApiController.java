@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -170,6 +171,18 @@ public class MapperApiController {
     @DeleteMapping("/tracker/characters/{id}")
     public void deleteCharacter(@PathVariable Long id) {
         sessionRepo.deleteById(id);
+    }
+
+    @PutMapping("/tracker/characters/{id}/active-map")
+    public CharacterSessionEntity setActiveMap(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> payload) {
+        CharacterSessionEntity session = sessionRepo.findById(id)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Character session not found"));
+        String rawMapId = payload.getOrDefault("activeMapId", payload.get("mapId"));
+        session.setActiveMapId(resolveMapId(rawMapId));
+        return sessionRepo.save(session);
     }
 
     private Map<String, Object> toNodeDto(SystemNodeEntity e) {

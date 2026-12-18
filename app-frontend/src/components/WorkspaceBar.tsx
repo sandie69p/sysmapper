@@ -1,0 +1,361 @@
+import { useMemo, useState } from 'react'
+import {
+  createCustomGroup,
+  createMapWorkspace,
+  joinCustomGroup,
+  type CustomGroup,
+  type MapScopeType,
+  type MapWorkspace,
+} from '../services/workspace'
+import type { EveCharacterSession } from '../types/eve'
+import './WorkspaceBar.css'
+
+interface WorkspaceBarProps {
+  activeCharacter: EveCharacterSession | null
+  maps: MapWorkspace[]
+  groups: CustomGroup[]
+  activeMapId: string
+  onSelectMap: (mapId: string) => void
+  onRefreshWorkspaces: () => Promise<void>
+}
+
+type ModalTab = 'map' | 'create-group' | 'join-group'
+
+export function WorkspaceBar({
+  activeCharacter,
+  maps,
+  groups,
+  activeMapId,
+  onSelectMap,
+  onRefreshWorkspaces,
+}: WorkspaceBarProps) {
+  const [modalOpen, setModalOpen] = useState(false)
+  const [tab, setTab] = useState<ModalTab>('map')
+  const [mapName, setMapName] = useState('')
+  const [scopeType, setScopeType] = useState<MapScopeType>('PERSONAL')
+  const [selectedGroupId, setSelectedGroupId] = useState('')
+  const [groupName, setGroupName] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
+  const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null)
+  const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const groupedMaps = useMemo(() => {
+    const byScope: Record<MapScopeType, MapWorkspace[]> = {
+      PERSONAL: [],
+      CORP: [],
+      ALLIANCE: [],
+      CUSTOM: [],
+    }
+    for (const m of maps) {
+      if (m.id === 'default') continue
+      byScope[m.scopeType]?.push(m)
+    }
+    return byScope
+  }, [maps])
+
+  const openModal = () => {
+    setError(null)
+    setCreatedInviteCode(null)
+    setSelectedGroupId((curr) => curr || groups[0]?.id || '')
+    setModalOpen(true)
+  }
+
+  const copyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      window.setTimeout(() => setCopiedCode((curr) => (curr === code ? null : curr)), 1800)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  const handleCreateMap = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!activeCharacter || !mapName.trim()) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      let scopeId = String(activeCharacter.characterId)
+      if (scopeType === 'CORP') {
+        if (!activeCharacter.corporationId) throw new Error('Corporation ID non ancora disponibile')
+        scopeId = String(activeCharacter.corporationId)
+      } else if (scopeType === 'ALLIANCE') {
+        if (!activeCharacter.allianceId) throw new Error('Il personaggio non appartiene a nessuna alleanza')
+        scopeId = String(activeCharacter.allianceId)
+      } else if (scopeType === 'CUSTOM') {
+        const gid = selectedGroupId || groups[0]?.id
+        if (!gid) throw new Error('Crea o unisciti prima a un gruppo custom')
+        scopeId = gid
+      }
+
+      const created = await createMapWorkspace({
+        name: mapName.trim(),
+        ownerCharacterId: activeCharacter.characterId,
+        scopeType,
+        scopeId,
+      })
+      setMapName('')
+      await onRefreshWorkspaces()
+      onSelectMap(created.id)
+      setModalOpen(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore creazione mappa')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleCreateGroup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!activeCharacter || !groupName.trim()) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const created = await createCustomGroup({
+        name: groupName.trim(),
+        ownerCharacterId: activeCharacter.characterId,
+      })
+      setGroupName('')
+      setCreatedInviteCode(created.inviteCode)
+      await onRefreshWorkspaces()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore creazione gruppo')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleJoinGroup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!activeCharacter || !inviteCode.trim()) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await joinCustomGroup({
+        inviteCode: inviteCode.trim().toUpperCase(),
+        characterId: activeCharacter.characterId,
+      })
+      setInviteCode('')
+      await onRefreshWorkspaces()
+      setModalOpen(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Codice invito non valido')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="eve-auth-pill" title="Mappa / Workspace attivo">
+        <select
+          className="eve-auth-select"
+          value={activeMapId}
+          onChange={(e) => onSelectMap(e.target.value)}
+        >
+          <option value="default">Default (Globale)</option>
+          {groupedMaps.PERSONAL.length > 0 && (
+            <optgroup label="Personal">
+              {groupedMaps.PERSONAL.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </optgroup>
+          )}
+          {groupedMaps.CORP.length > 0 && (
+            <optgroup label="Corp">
+              {groupedMaps.CORP.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </optgroup>
+          )}
+          {groupedMaps.ALLIANCE.length > 0 && (
+            <optgroup label="Alliance">
+              {groupedMaps.ALLIANCE.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </optgroup>
+          )}
+          {groupedMaps.CUSTOM.length > 0 && (
+            <optgroup label="Custom">
+              {groupedMaps.CUSTOM.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        {activeCharacter && (
+          <button
+            type="button"
+            className="eve-auth-add"
+            onClick={openModal}
+            title="Gestisci mappe e gruppi"
+          >
+            +
+          </button>
+        )}
+      </div>
+
+      {modalOpen && activeCharacter && (
+        <div
+          className="workspace-modal-backdrop"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setModalOpen(false)}
+        >
+          <div className="workspace-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="workspace-modal__header">
+              <span className="workspace-modal__title">Mappe e Gruppi</span>
+              <button type="button" className="workspace-modal__close" onClick={() => setModalOpen(false)}>
+                ×
+              </button>
+            </div>
+
+            <div className="workspace-modal__tabs">
+              <button
+                type="button"
+                className={`workspace-modal__tab${tab === 'map' ? ' workspace-modal__tab--active' : ''}`}
+                onClick={() => { setTab('map'); setError(null) }}
+              >
+                Nuova Mappa
+              </button>
+              <button
+                type="button"
+                className={`workspace-modal__tab${tab === 'create-group' ? ' workspace-modal__tab--active' : ''}`}
+                onClick={() => { setTab('create-group'); setError(null) }}
+              >
+                Nuovo Gruppo
+              </button>
+              <button
+                type="button"
+                className={`workspace-modal__tab${tab === 'join-group' ? ' workspace-modal__tab--active' : ''}`}
+                onClick={() => { setTab('join-group'); setError(null) }}
+              >
+                Unisciti
+              </button>
+            </div>
+
+            {error && <div className="workspace-modal__error">{error}</div>}
+
+            {tab === 'map' && (
+              <form className="workspace-modal__form" onSubmit={handleCreateMap}>
+                <div className="workspace-modal__field">
+                  <label>Nome mappa</label>
+                  <input
+                    type="text"
+                    value={mapName}
+                    onChange={(e) => setMapName(e.target.value)}
+                    placeholder="es. Home Chain, Op Fleet..."
+                    required
+                  />
+                </div>
+                <div className="workspace-modal__field">
+                  <label>Ambito (Scope)</label>
+                  <select value={scopeType} onChange={(e) => setScopeType(e.target.value as MapScopeType)}>
+                    <option value="PERSONAL">Personal (solo tu)</option>
+                    <option value="CORP" disabled={!activeCharacter.corporationId}>
+                      Corp {!activeCharacter.corporationId ? '(caricamento...)' : ''}
+                    </option>
+                    <option value="ALLIANCE" disabled={!activeCharacter.allianceId}>
+                      Alliance {!activeCharacter.allianceId ? '(nessuna alleanza)' : ''}
+                    </option>
+                    <option value="CUSTOM" disabled={groups.length === 0}>
+                      Custom Group {groups.length === 0 ? '(nessun gruppo)' : ''}
+                    </option>
+                  </select>
+                </div>
+                {scopeType === 'CUSTOM' && groups.length > 0 && (
+                  <div className="workspace-modal__field">
+                    <label>Gruppo</label>
+                    <select
+                      value={selectedGroupId || groups[0]?.id || ''}
+                      onChange={(e) => setSelectedGroupId(e.target.value)}
+                    >
+                      {groups.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button type="submit" className="workspace-modal__submit" disabled={submitting || !mapName.trim()}>
+                  {submitting ? 'Creazione...' : 'Crea Mappa'}
+                </button>
+              </form>
+            )}
+
+            {tab === 'create-group' && (
+              <form className="workspace-modal__form" onSubmit={handleCreateGroup}>
+                <div className="workspace-modal__field">
+                  <label>Nome gruppo custom</label>
+                  <input
+                    type="text"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    placeholder="es. Wormhole Scouts"
+                    required
+                  />
+                </div>
+                <button type="submit" className="workspace-modal__submit" disabled={submitting || !groupName.trim()}>
+                  {submitting ? 'Creazione...' : 'Crea Gruppo'}
+                </button>
+
+                {createdInviteCode && (
+                  <div className="workspace-modal__invite-box">
+                    <span>Invito: <strong className="workspace-modal__invite-code">{createdInviteCode}</strong></span>
+                    <button
+                      type="button"
+                      className="workspace-modal__copy-btn"
+                      onClick={() => void copyCode(createdInviteCode)}
+                    >
+                      {copiedCode === createdInviteCode ? 'Copiato!' : 'Copia'}
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
+
+            {tab === 'join-group' && (
+              <form className="workspace-modal__form" onSubmit={handleJoinGroup}>
+                <div className="workspace-modal__field">
+                  <label>Codice invito</label>
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                    placeholder="es. ABCD1234"
+                    required
+                  />
+                </div>
+                <button type="submit" className="workspace-modal__submit" disabled={submitting || !inviteCode.trim()}>
+                  {submitting ? 'Accesso...' : 'Unisciti al Gruppo'}
+                </button>
+              </form>
+            )}
+
+            {groups.length > 0 && (
+              <div className="workspace-modal__groups">
+                <span className="workspace-modal__groups-title">I tuoi gruppi</span>
+                {groups.map((g) => (
+                  <div key={g.id} className="workspace-modal__invite-box">
+                    <span>{g.name}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="workspace-modal__invite-code">{g.inviteCode}</span>
+                      <button
+                        type="button"
+                        className="workspace-modal__copy-btn"
+                        onClick={() => void copyCode(g.inviteCode)}
+                      >
+                        {copiedCode === g.inviteCode ? 'Copiato!' : 'Copia'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
