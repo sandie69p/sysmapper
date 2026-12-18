@@ -1,0 +1,20 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/${POSTGRES_DB:sysmapper}
+    username: ${POSTGRES_USER:sysmapper}
+    password: ${POSTGRES_PASSWORD:sysmapper}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+app:
+  eve:
+    client-id: ${VITE_EVE_CLIENT_ID:}
+  polling:
+    interval-ms: 5000

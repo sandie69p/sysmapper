@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sysmapper}
+      POSTGRES_USER: ${POSTGRES_USER:-sysmapper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sysmapper}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sysmapper} -d ${POSTGRES_DB:-sysmapper}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_HOST: ${DB_HOST:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-sysmapper}
+      POSTGRES_USER: ${POSTGRES_USER:-sysmapper}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sysmapper}
+      VITE_EVE_CLIENT_ID: ${VITE_EVE_CLIENT_ID:-}
+    ports:
+      - "8080:8080"
+
+  app-frontend:
+    build: ./app-frontend
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app-frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docs-frontend:/srv/docs:ro
+      - ./dev-frontend:/srv/dev:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

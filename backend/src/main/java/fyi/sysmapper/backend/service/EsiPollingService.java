@@ -1,0 +1,184 @@
+package fyi.sysmapper.backend.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.SystemConnectionEntity;
+import fyi.sysmapper.backend.entity.SystemNodeEntity;
+import fyi.sysmapper.backend.repository.CharacterSessionRepository;
+import fyi.sysmapper.backend.repository.SystemConnectionRepository;
+import fyi.sysmapper.backend.repository.SystemNodeRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+
+import java.util.Arrays;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class EsiPollingService {
+
+    private static final String ESI_BASE = "https://esi.evetech.net/latest";
+    private static final String SSO_TOKEN_URL = "https://login.eveonline.com/v2/oauth/token";
+    private static final long HOUR_MS = 3_600_000L;
+
+    private final CharacterSessionRepository sessionRepo;
+    private final SystemNodeRepository nodeRepo;
+    private final SystemConnectionRepository connectionRepo;
+
+    @Value("${app.eve.client-id:}")
+    private String eveClientId;
+
+    private final RestClient restClient = RestClient.create();
+
+    @Scheduled(fixedDelayString = "${app.polling.interval-ms:5000}")
+    @Transactional
+    public void pollActiveCharacters() {
+        List<CharacterSessionEntity> sessions = sessionRepo.findByActiveTrue();
+        for (CharacterSessionEntity session : sessions) {
+            try {
+                pollCharacter(session);
+            } catch (Exception ex) {
+                log.warn("ESI polling failed for character {}: {}", session.getCharacterId(), ex.getMessage());
+            }
+        }
+    }
+
+    private void pollCharacter(CharacterSessionEntity session) {
+        ensureValidToken(session);
+
+        JsonNode onlineNode = restClient.get()
+                .uri(ESI_BASE + "/characters/{id}/online/", session.getCharacterId())
+                .header("Authorization", "Bearer " + session.getAccessToken())
+                .retrieve()
+                .body(JsonNode.class);
+
+        boolean isOnline = onlineNode != null && onlineNode.path("online").asBoolean(false);
+        session.setOnline(isOnline);
+
+        if (!isOnline) {
+            sessionRepo.save(session);
+            return;
+        }
+
+        JsonNode locNode = restClient.get()
+                .uri(ESI_BASE + "/characters/{id}/location/", session.getCharacterId())
+                .header("Authorization", "Bearer " + session.getAccessToken())
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (locNode == null || !locNode.has("solar_system_id")) {
+            sessionRepo.save(session);
+            return;
+        }
+
+        long newSystemId = locNode.get("solar_system_id").asLong();
+        if (session.getCurrentSystemId() == null || session.getCurrentSystemId() != newSystemId) {
+            Long prevSystemId = session.getCurrentSystemId();
+            session.setPreviousSystemId(prevSystemId);
+            session.setCurrentSystemId(newSystemId);
+            handleSystemTransition(prevSystemId, newSystemId);
+        }
+        sessionRepo.save(session);
+    }
+
+    private void ensureValidToken(CharacterSessionEntity session) {
+        long now = System.currentTimeMillis();
+        if (session.getExpiresAt() != null && now < session.getExpiresAt() - 60_000L) {
+            return;
+        }
+        if (eveClientId == null || eveClientId.isBlank() || session.getRefreshToken() == null) {
+            return;
+        }
+
+        var form = new LinkedMultiValueMap<String, String>();
+        form.add("grant_type", "refresh_token");
+        form.add("refresh_token", session.getRefreshToken());
+        form.add("client_id", eveClientId);
+
+        JsonNode tokenRes = restClient.post()
+                .uri(SSO_TOKEN_URL)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(JsonNode.class);
+
+        if (tokenRes != null && tokenRes.has("access_token")) {
+            session.setAccessToken(tokenRes.get("access_token").asText());
+            if (tokenRes.has("refresh_token")) {
+                session.setRefreshToken(tokenRes.get("refresh_token").asText());
+            }
+            long expiresIn = tokenRes.path("expires_in").asLong(1199);
+            session.setExpiresAt(now + expiresIn * 1000L);
+        }
+    }
+
+    private void handleSystemTransition(Long prevSystemId, long newSystemId) {
+        SystemNodeEntity prevNode = prevSystemId != null ? nodeRepo.findBySolarSystemId(prevSystemId).orElse(null) : null;
+        SystemNodeEntity targetNode = nodeRepo.findBySolarSystemId(newSystemId).orElseGet(() -> createNodeFromEsi(newSystemId, prevNode));
+
+        for (SystemNodeEntity n : nodeRepo.findAll()) {
+            n.setCurrentLocation(n.getId().equals(targetNode.getId()));
+            nodeRepo.save(n);
+        }
+
+        if (prevNode != null && !prevNode.getId().equals(targetNode.getId())) {
+            String[] pair = {prevNode.getId(), targetNode.getId()};
+            Arrays.sort(pair);
+            String edgeId = pair[0] + "--" + pair[1];
+            if (!connectionRepo.existsById(edgeId)) {
+                long now = System.currentTimeMillis();
+                connectionRepo.save(SystemConnectionEntity.builder()
+                        .id(edgeId)
+                        .nodeA(pair[0])
+                        .nodeB(pair[1])
+                        .connectionType("wormhole")
+                        .observedState("decay")
+                        .minExpiresAt(now + 4 * HOUR_MS)
+                        .maxExpiresAt(now + 24 * HOUR_MS)
+                        .lastObsAt(now)
+                        .build());
+            }
+        }
+    }
+
+    private SystemNodeEntity createNodeFromEsi(long solarSystemId, SystemNodeEntity prevNode) {
+        JsonNode sysInfo = restClient.get()
+                .uri(ESI_BASE + "/universe/systems/{id}/", solarSystemId)
+                .retrieve()
+                .body(JsonNode.class);
+
+        String name = sysInfo != null ? sysInfo.path("name").asText("System " + solarSystemId) : "System " + solarSystemId;
+        double sec = sysInfo != null ? sysInfo.path("security_status").asDouble(0.0) : 0.0;
+        String sysClass = inferClass(solarSystemId, name, sec);
+
+        double x = prevNode != null ? prevNode.getX() + 340 : 120;
+        double y = prevNode != null ? prevNode.getY() + 42 : 100;
+
+        return nodeRepo.save(SystemNodeEntity.builder()
+                .id("sys-" + solarSystemId)
+                .solarSystemId(solarSystemId)
+                .x(x)
+                .y(y)
+                .systemClass(sysClass)
+                .securityStatus(sec)
+                .name(name)
+                .currentLocation(true)
+                .build());
+    }
+
+    private String inferClass(long id, String name, double sec) {
+        if ("Thera".equalsIgnoreCase(name)) return "thera";
+        if (id >= 31_000_000L && id < 32_000_000L) return "c3";
+        if (sec >= 0.45) return "hs";
+        if (sec > 0.0) return "ls";
+        return "ns";
+    }
+}

@@ -1,0 +1,18 @@
+app.sysmapper.fyi {
+  handle /api/* {
+    reverse_proxy backend:8080
+  }
+  handle {
+    reverse_proxy app-frontend:80
+  }
+}
+
+docs.sysmapper.fyi {
+  root * /srv/docs
+  file_server
+}
+
+dev.sysmapper.fyi {
+  root * /srv/dev
+  file_server
+}
