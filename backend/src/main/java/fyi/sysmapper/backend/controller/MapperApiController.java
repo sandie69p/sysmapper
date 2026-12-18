@@ -8,6 +8,7 @@ import fyi.sysmapper.backend.entity.SystemNodeEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
+import fyi.sysmapper.backend.service.EsiPollingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -32,7 +34,12 @@ public class MapperApiController {
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
     private final CharacterSessionRepository sessionRepo;
+    private final EsiPollingService esiPollingService;
     private final ObjectMapper objectMapper;
+
+    private static String resolveMapId(String mapId) {
+        return (mapId == null || mapId.isBlank()) ? "default" : mapId.trim();
+    }
 
     @GetMapping("/health")
     public Map<String, Object> health() {
@@ -40,20 +47,25 @@ public class MapperApiController {
     }
 
     @GetMapping("/map")
-    public Map<String, Object> getMap() {
-        List<Map<String, Object>> nodes = nodeRepo.findAll().stream().map(this::toNodeDto).toList();
-        List<Map<String, Object>> connections = connectionRepo.findAll().stream().map(this::toEdgeDto).toList();
-        return Map.of("nodes", nodes, "connections", connections);
+    public Map<String, Object> getMap(@RequestParam(value = "mapId", required = false) String mapId) {
+        String resolvedMapId = resolveMapId(mapId);
+        List<Map<String, Object>> nodes = nodeRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toNodeDto).toList();
+        List<Map<String, Object>> connections = connectionRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toEdgeDto).toList();
+        return Map.of("mapId", resolvedMapId, "nodes", nodes, "connections", connections);
     }
 
     @PostMapping("/map")
     @Transactional
-    public Map<String, Object> saveMap(@RequestBody Map<String, List<Map<String, Object>>> payload) throws Exception {
+    public Map<String, Object> saveMap(
+            @RequestParam(value = "mapId", required = false) String mapId,
+            @RequestBody Map<String, List<Map<String, Object>>> payload) throws Exception {
+        String resolvedMapId = resolveMapId(mapId);
         for (Map<String, Object> n : payload.getOrDefault("nodes", List.of())) {
             String id = String.valueOf(n.get("id"));
             boolean isNew = !nodeRepo.existsById(id);
             SystemNodeEntity entity = nodeRepo.findById(id).orElseGet(SystemNodeEntity::new);
             entity.setId(id);
+            entity.setMapId(resolvedMapId);
             entity.setSolarSystemId(n.get("solarSystemId") instanceof Number num ? num.longValue() : entity.getSolarSystemId());
             entity.setX(n.get("x") instanceof Number num ? num.doubleValue() : entity.getX());
             entity.setY(n.get("y") instanceof Number num ? num.doubleValue() : entity.getY());
@@ -87,6 +99,7 @@ public class MapperApiController {
             String id = String.valueOf(c.get("id"));
             SystemConnectionEntity entity = connectionRepo.findById(id).orElseGet(SystemConnectionEntity::new);
             entity.setId(id);
+            entity.setMapId(resolvedMapId);
             entity.setNodeA(String.valueOf(c.get("a")));
             entity.setNodeB(String.valueOf(c.get("b")));
             entity.setConnectionType((String) c.getOrDefault("connectionType", "wormhole"));
@@ -105,25 +118,34 @@ public class MapperApiController {
 
     @DeleteMapping("/map/nodes/{id}")
     @Transactional
-    public void deleteNode(@PathVariable String id) {
-        if (nodeRepo.existsById(id)) {
-            nodeRepo.deleteById(id);
-        }
+    public void deleteNode(
+            @PathVariable String id,
+            @RequestParam(value = "mapId", required = false) String mapId) {
+        nodeRepo.findById(id).ifPresent(node -> {
+            if (mapId == null || mapId.isBlank() || resolveMapId(mapId).equals(resolveMapId(node.getMapId()))) {
+                nodeRepo.deleteById(id);
+            }
+        });
     }
 
     @DeleteMapping("/map/edges/{id}")
     @Transactional
-    public void deleteEdge(@PathVariable String id) {
-        if (connectionRepo.existsById(id)) {
-            connectionRepo.deleteById(id);
-        }
+    public void deleteEdge(
+            @PathVariable String id,
+            @RequestParam(value = "mapId", required = false) String mapId) {
+        connectionRepo.findById(id).ifPresent(edge -> {
+            if (mapId == null || mapId.isBlank() || resolveMapId(mapId).equals(resolveMapId(edge.getMapId()))) {
+                connectionRepo.deleteById(id);
+            }
+        });
     }
 
     @DeleteMapping("/map")
     @Transactional
-    public void clearMap() {
-        connectionRepo.deleteAll();
-        nodeRepo.deleteAll();
+    public void clearMap(@RequestParam(value = "mapId", required = false) String mapId) {
+        String resolvedMapId = resolveMapId(mapId);
+        connectionRepo.deleteByMapIdScoped(resolvedMapId);
+        nodeRepo.deleteByMapIdScoped(resolvedMapId);
     }
 
     @GetMapping("/tracker/characters")
@@ -133,6 +155,14 @@ public class MapperApiController {
 
     @PostMapping("/tracker/characters")
     public CharacterSessionEntity upsertCharacter(@RequestBody CharacterSessionEntity session) {
+        sessionRepo.findById(session.getCharacterId()).ifPresent(existing -> {
+            if (session.getActiveMapId() == null) session.setActiveMapId(existing.getActiveMapId());
+            if (session.getCorporationId() == null) session.setCorporationId(existing.getCorporationId());
+            if (session.getAllianceId() == null) session.setAllianceId(existing.getAllianceId());
+        });
+        if (session.getCorporationId() == null) {
+            esiPollingService.populateCharacterAffiliation(session);
+        }
         session.setActive(true);
         return sessionRepo.save(session);
     }
@@ -145,6 +175,7 @@ public class MapperApiController {
     private Map<String, Object> toNodeDto(SystemNodeEntity e) {
         var map = new LinkedHashMap<String, Object>();
         map.put("id", e.getId());
+        map.put("mapId", resolveMapId(e.getMapId()));
         if (e.getSolarSystemId() != null) map.put("solarSystemId", e.getSolarSystemId());
         map.put("x", e.getX());
         map.put("y", e.getY());
@@ -169,6 +200,7 @@ public class MapperApiController {
     private Map<String, Object> toEdgeDto(SystemConnectionEntity e) {
         var map = new LinkedHashMap<String, Object>();
         map.put("id", e.getId());
+        map.put("mapId", resolveMapId(e.getMapId()));
         map.put("a", e.getNodeA());
         map.put("b", e.getNodeB());
         map.put("connectionType", e.getConnectionType() != null ? e.getConnectionType() : "wormhole");

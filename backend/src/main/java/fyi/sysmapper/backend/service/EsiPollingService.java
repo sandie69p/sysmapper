@@ -54,6 +54,9 @@ public class EsiPollingService {
     }
 
     private void pollCharacter(CharacterSessionEntity session) {
+        if (session.getCorporationId() == null) {
+            populateCharacterAffiliation(session);
+        }
         ensureValidToken(session);
 
         JsonNode onlineNode = restClient.get()
@@ -86,9 +89,36 @@ public class EsiPollingService {
             Long prevSystemId = session.getCurrentSystemId();
             session.setPreviousSystemId(prevSystemId);
             session.setCurrentSystemId(newSystemId);
-            handleSystemTransition(prevSystemId, newSystemId);
+            String mapId = resolveMapId(session.getActiveMapId());
+            handleSystemTransition(prevSystemId, newSystemId, mapId);
         }
         sessionRepo.save(session);
+    }
+
+    public void populateCharacterAffiliation(CharacterSessionEntity session) {
+        if (session.getCharacterId() == null) return;
+        try {
+            JsonNode charInfo = restClient.get()
+                    .uri(ESI_BASE + "/characters/{id}/", session.getCharacterId())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (charInfo != null) {
+                if (charInfo.has("corporation_id")) {
+                    session.setCorporationId(charInfo.get("corporation_id").asLong());
+                }
+                if (charInfo.has("alliance_id")) {
+                    session.setAllianceId(charInfo.get("alliance_id").asLong());
+                } else {
+                    session.setAllianceId(null);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to fetch ESI character affiliation for {}: {}", session.getCharacterId(), ex.getMessage());
+        }
+    }
+
+    private static String resolveMapId(String mapId) {
+        return (mapId == null || mapId.isBlank()) ? "default" : mapId.trim();
     }
 
     private void ensureValidToken(CharacterSessionEntity session) {
@@ -122,11 +152,14 @@ public class EsiPollingService {
         }
     }
 
-    private void handleSystemTransition(Long prevSystemId, long newSystemId) {
-        SystemNodeEntity prevNode = prevSystemId != null ? nodeRepo.findBySolarSystemId(prevSystemId).orElse(null) : null;
-        SystemNodeEntity targetNode = nodeRepo.findBySolarSystemId(newSystemId).orElseGet(() -> createNodeFromEsi(newSystemId, prevNode));
+    private void handleSystemTransition(Long prevSystemId, long newSystemId, String mapId) {
+        SystemNodeEntity prevNode = prevSystemId != null
+                ? nodeRepo.findBySolarSystemIdAndMapIdScoped(prevSystemId, mapId).orElse(null)
+                : null;
+        SystemNodeEntity targetNode = nodeRepo.findBySolarSystemIdAndMapIdScoped(newSystemId, mapId)
+                .orElseGet(() -> createNodeFromEsi(newSystemId, prevNode, mapId));
 
-        for (SystemNodeEntity n : nodeRepo.findAll()) {
+        for (SystemNodeEntity n : nodeRepo.findByMapIdScoped(mapId)) {
             n.setCurrentLocation(n.getId().equals(targetNode.getId()));
             nodeRepo.save(n);
         }
@@ -140,6 +173,7 @@ public class EsiPollingService {
                 if (isStargate) {
                     connectionRepo.save(SystemConnectionEntity.builder()
                             .id(edgeId)
+                            .mapId(mapId)
                             .nodeA(pair[0])
                             .nodeB(pair[1])
                             .connectionType("stargate")
@@ -148,6 +182,7 @@ public class EsiPollingService {
                     long now = System.currentTimeMillis();
                     connectionRepo.save(SystemConnectionEntity.builder()
                             .id(edgeId)
+                            .mapId(mapId)
                             .nodeA(pair[0])
                             .nodeB(pair[1])
                             .connectionType("wormhole")
@@ -161,14 +196,16 @@ public class EsiPollingService {
         }
     }
 
-    private SystemNodeEntity createNodeFromEsi(long solarSystemId, SystemNodeEntity prevNode) {
+    private SystemNodeEntity createNodeFromEsi(long solarSystemId, SystemNodeEntity prevNode, String mapId) {
         double x = prevNode != null ? prevNode.getX() + 340 : 120;
         double y = prevNode != null ? prevNode.getY() + 42 : 100;
+        String nodeId = "default".equals(mapId) ? "sys-" + solarSystemId : mapId + ":sys-" + solarSystemId;
 
         SystemCatalogEntity catalog = catalogService.findById(solarSystemId).orElse(null);
         if (catalog != null) {
             return nodeRepo.save(SystemNodeEntity.builder()
-                    .id("sys-" + solarSystemId)
+                    .id(nodeId)
+                    .mapId(mapId)
                     .solarSystemId(solarSystemId)
                     .x(x)
                     .y(y)
@@ -193,7 +230,8 @@ public class EsiPollingService {
         String sysClass = inferClass(solarSystemId, name, sec);
 
         return nodeRepo.save(SystemNodeEntity.builder()
-                .id("sys-" + solarSystemId)
+                .id(nodeId)
+                .mapId(mapId)
                 .solarSystemId(solarSystemId)
                 .x(x)
                 .y(y)

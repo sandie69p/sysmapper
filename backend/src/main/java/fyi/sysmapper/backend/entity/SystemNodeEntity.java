@@ -19,6 +19,10 @@ public class SystemNodeEntity {
     @Id
     private String id;
 
+    @Column(columnDefinition = "varchar(255) default 'default'")
+    @Builder.Default
+    private String mapId = "default";
+
     private Long solarSystemId;
     private double x;
     private double y;

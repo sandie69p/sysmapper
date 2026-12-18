@@ -32,4 +32,8 @@ public class CharacterSessionEntity {
     private Long currentSystemId;
     private Long previousSystemId;
     private boolean active;
+
+    private Long corporationId;
+    private Long allianceId;
+    private String activeMapId;
 }
