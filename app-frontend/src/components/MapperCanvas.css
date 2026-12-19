@@ -241,6 +241,49 @@
   background: #ef4444;
 }
 
+.mapper-empty-state {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.mapper-empty-card {
+  pointer-events: all;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: rgba(20, 23, 31, 0.9);
+  backdrop-filter: blur(6px);
+  border: 1px solid #2a303c;
+  border-radius: 10px;
+  padding: 18px 22px;
+  color: #9ca3af;
+  font-size: 13px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.mapper-empty-btn {
+  background: #1e2430;
+  color: #f3f4f6;
+  border: 1px solid #f0a429;
+  border-radius: 7px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mapper-empty-btn:hover {
+  background: #f0a429;
+  color: #111318;
+}
+
 .mapper-zoom-bar {
   position: absolute;
   right: 16px;

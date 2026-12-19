@@ -55,7 +55,7 @@ public class MapperApiController {
     public Map<String, Object> getMap(@RequestParam(value = "mapId", required = false) String mapId) {
         esiPollingService.recordFrontendActivity();
         String resolvedMapId = resolveMapId(mapId);
-        if (nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
+        if (!esiPollingService.isMapCleared(resolvedMapId) && nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
             esiPollingService.seedEmptyMapFromAuthorizedPilots(resolvedMapId);
         }
         List<Map<String, Object>> nodes = nodeRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toNodeDto).toList();
@@ -69,7 +69,11 @@ public class MapperApiController {
             @RequestParam(value = "mapId", required = false) String mapId,
             @RequestBody Map<String, List<Map<String, Object>>> payload) throws Exception {
         String resolvedMapId = resolveMapId(mapId);
-        for (Map<String, Object> n : payload.getOrDefault("nodes", List.of())) {
+        List<Map<String, Object>> incomingNodes = payload.getOrDefault("nodes", List.of());
+        if (!incomingNodes.isEmpty()) {
+            esiPollingService.unmarkMapCleared(resolvedMapId);
+        }
+        for (Map<String, Object> n : incomingNodes) {
             String id = String.valueOf(n.get("id"));
             boolean isNew = !nodeRepo.existsById(id);
             SystemNodeEntity entity = nodeRepo.findById(id).orElseGet(SystemNodeEntity::new);
@@ -158,6 +162,7 @@ public class MapperApiController {
         if (!permissionService.canClearMap(resolvedMapId, characterId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to clear this map");
         }
+        esiPollingService.markMapCleared(resolvedMapId);
         connectionRepo.deleteByMapIdScoped(resolvedMapId);
         nodeRepo.deleteByMapIdScoped(resolvedMapId);
     }

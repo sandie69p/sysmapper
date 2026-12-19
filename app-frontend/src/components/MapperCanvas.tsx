@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEveTracker } from '../hooks/useEveTracker'
 import { createRope, ropeToSvgPath, stepRope, type Rect, type RopeState, type Vec2 } from '../physics/rope'
-import { checkStargateLink } from '../services/systemResolver'
+import { checkStargateLink, resolveSystemById } from '../services/systemResolver'
+import type { ResolvedSystem } from '../types/eve'
 import {
   fetchAccessibleMaps,
   fetchCharacterGroups,
@@ -112,6 +113,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
+  const [emptyCurrentSystem, setEmptyCurrentSystem] = useState<ResolvedSystem | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [dbHydrated, setDbHydrated] = useState(false)
 
@@ -338,6 +340,52 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const eve = useEveTracker()
   const activeCharacterId = eve.activeCharacter?.characterId ?? null
   const activeCharacterMapId = eve.activeCharacter?.activeMapId ?? null
+  const activeCharacterOnline = Boolean(eve.activeCharacter?.online)
+  const activeCharacterSystemId = eve.activeCharacter?.currentSystemId ?? null
+
+  useEffect(() => {
+    if (!dbHydrated || nodes.length > 0 || !activeCharacterOnline || !activeCharacterSystemId) {
+      setEmptyCurrentSystem(null)
+      return
+    }
+    let cancelled = false
+    void resolveSystemById(activeCharacterSystemId)
+      .then((res) => {
+        if (!cancelled) setEmptyCurrentSystem(res)
+      })
+      .catch(() => {
+        if (!cancelled) setEmptyCurrentSystem(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dbHydrated, nodes.length, activeCharacterOnline, activeCharacterSystemId])
+
+  const handleAddCurrentSystem = useCallback(() => {
+    if (!emptyCurrentSystem) return
+    const mapId = activeMapIdRef.current
+    const nodeId = mapId === 'default'
+      ? `sys-${emptyCurrentSystem.solarSystemId}`
+      : `${mapId}:sys-${emptyCurrentSystem.solarSystemId}`
+    const center = screenToWorld(window.innerWidth * 0.5, window.innerHeight * 0.5)
+    dirtyRef.current = true
+    setNodes([
+      {
+        id: nodeId,
+        solarSystemId: emptyCurrentSystem.solarSystemId,
+        x: center.x - 142,
+        y: center.y - 38,
+        systemClass: emptyCurrentSystem.systemClass,
+        securityStatus: emptyCurrentSystem.securityStatus,
+        name: emptyCurrentSystem.name,
+        statics: emptyCurrentSystem.statics,
+        effect: emptyCurrentSystem.effect,
+        shattered: emptyCurrentSystem.shattered,
+        planets: emptyCurrentSystem.planets,
+        isCurrentLocation: true,
+      },
+    ])
+  }, [emptyCurrentSystem, screenToWorld])
 
   const refreshWorkspaces = useCallback(async () => {
     if (!activeCharacterId) {
@@ -812,6 +860,21 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           />
         ))}
       </div>
+
+      {dbHydrated && nodes.length === 0 && emptyCurrentSystem && (
+        <div className="mapper-empty-state">
+          <div className="mapper-empty-card" onPointerDown={(e) => e.stopPropagation()}>
+            <span>Mappa vuota</span>
+            <button
+              type="button"
+              className="mapper-empty-btn"
+              onClick={handleAddCurrentSystem}
+            >
+              + Aggiungi sistema attuale ({emptyCurrentSystem.name})
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mapper-zoom-bar" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
         <button type="button" onClick={() => stepZoom(-0.15)} title="Zoom out">-</button>

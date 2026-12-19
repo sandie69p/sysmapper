@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -78,6 +79,7 @@ public class EsiPollingService {
             .build();
 
     private final Map<Long, Instant> lastPollByCharacter = new ConcurrentHashMap<>();
+    private final Set<String> clearedMaps = ConcurrentHashMap.newKeySet();
     private final AtomicReference<Instant> lastFrontendActivity = new AtomicReference<>(Instant.EPOCH);
     private final AtomicReference<Instant> esiPausedUntil = new AtomicReference<>(Instant.EPOCH);
     private final Object dbLock = new Object();
@@ -89,6 +91,18 @@ public class EsiPollingService {
 
     public void recordFrontendActivity() {
         lastFrontendActivity.set(Instant.now());
+    }
+
+    public void markMapCleared(String mapId) {
+        clearedMaps.add(resolveMapId(mapId));
+    }
+
+    public void unmarkMapCleared(String mapId) {
+        clearedMaps.remove(resolveMapId(mapId));
+    }
+
+    public boolean isMapCleared(String mapId) {
+        return clearedMaps.contains(resolveMapId(mapId));
     }
 
     public void syncNow() {
@@ -259,8 +273,9 @@ public class EsiPollingService {
                             Long prevSystemId = session.getCurrentSystemId();
                             session.setPreviousSystemId(prevSystemId);
                             session.setCurrentSystemId(newSystemId);
+                            clearedMaps.remove(mapId);
                             handleSystemTransition(prevSystemId, newSystemId, mapId);
-                        } else if (nodeRepo.findByMapIdScoped(mapId).isEmpty()) {
+                        } else if (!clearedMaps.contains(mapId) && nodeRepo.findByMapIdScoped(mapId).isEmpty()) {
                             handleSystemTransition(null, newSystemId, mapId);
                         }
                     }
@@ -273,25 +288,23 @@ public class EsiPollingService {
 
     public void seedEmptyMapFromAuthorizedPilots(String mapId) {
         String resolvedMapId = resolveMapId(mapId);
+        if (clearedMaps.contains(resolvedMapId)) {
+            return;
+        }
         synchronized (dbLock) {
             transactionTemplate.executeWithoutResult(status -> {
-                if (!nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
+                if (clearedMaps.contains(resolvedMapId) || !nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
                     return;
                 }
 
                 List<CharacterSessionEntity> candidates = findAuthorizedSessionsForMap(resolvedMapId);
-                CharacterSessionEntity best = candidates.stream()
-                        .filter(s -> s.getCurrentSystemId() != null)
-                        .sorted((a, b) -> Boolean.compare(b.isOnline(), a.isOnline()))
+                CharacterSessionEntity onlinePilot = candidates.stream()
+                        .filter(s -> s.isOnline() && s.getCurrentSystemId() != null)
                         .findFirst()
                         .orElse(null);
 
-                if (best != null && best.getCurrentSystemId() != null) {
-                    SystemNodeEntity seeded = createNodeFromCatalogOrEsi(best.getCurrentSystemId(), null, resolvedMapId);
-                    if (!best.isOnline() && seeded.isCurrentLocation()) {
-                        seeded.setCurrentLocation(false);
-                        nodeRepo.save(seeded);
-                    }
+                if (onlinePilot != null && onlinePilot.getCurrentSystemId() != null) {
+                    createNodeFromCatalogOrEsi(onlinePilot.getCurrentSystemId(), null, resolvedMapId);
                 }
             });
         }
