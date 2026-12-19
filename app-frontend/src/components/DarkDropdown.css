@@ -10,7 +10,7 @@
   justify-content: space-between;
   gap: 7px;
   background: transparent;
-  color: #f3f4f6;
+  color: #f8fafc;
   border: none;
   padding: 0;
   font-size: 12.5px;
@@ -21,55 +21,57 @@
 }
 
 .dark-dropdown__trigger:hover .dark-dropdown__chevron {
-  color: #f0a429;
+  color: #6ee7b7;
 }
 
 .dark-dropdown__label {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 170px;
+  max-width: 180px;
 }
 
 .dark-dropdown__chevron {
-  color: #9ca3af;
+  color: #94a3b8;
   flex-shrink: 0;
   transition: transform 0.15s ease, color 0.15s ease;
 }
 
 .dark-dropdown__chevron--open {
   transform: rotate(180deg);
-  color: #f0a429;
+  color: #6ee7b7;
 }
 
 .dark-dropdown__menu {
   position: absolute;
-  top: calc(100% + 9px);
-  left: -11px;
+  top: calc(100% + 10px);
+  left: -13px;
   z-index: 50;
-  min-width: 196px;
-  max-height: 300px;
+  min-width: 212px;
+  max-height: 320px;
   overflow-y: auto;
-  background: #14171f;
-  border: 1px solid #2a303c;
-  border-radius: 7px;
-  padding: 5px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+  background: rgba(11, 17, 24, 0.96);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 6px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
 }
 
 .dark-dropdown__group + .dark-dropdown__group {
   margin-top: 4px;
   padding-top: 4px;
-  border-top: 1px solid #232834;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
 }
 
 .dark-dropdown__group-label {
   padding: 5px 8px 3px;
-  font-size: 10.5px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #8b95a7;
+  letter-spacing: 0.08em;
+  color: #64748b;
   user-select: none;
 }
 
@@ -80,10 +82,10 @@
   justify-content: space-between;
   gap: 8px;
   background: transparent;
-  color: #e5e7eb;
+  color: #e2e8f0;
   border: none;
-  border-radius: 5px;
-  padding: 6px 8px;
+  border-radius: 6px;
+  padding: 6px 9px;
   font-size: 12.5px;
   font-weight: 500;
   font-family: inherit;
@@ -93,18 +95,18 @@
 }
 
 .dark-dropdown__item:hover {
-  background: #1e2430;
-  color: #ffffff;
+  background: #131e2c;
+  color: #f8fafc;
 }
 
 .dark-dropdown__item--selected {
-  background: #1e2430;
-  color: #f0a429;
+  background: rgba(45, 212, 191, 0.12);
+  color: #6ee7b7;
   font-weight: 600;
 }
 
 .dark-dropdown__check {
-  color: #f0a429;
+  color: #6ee7b7;
   font-size: 11px;
   flex-shrink: 0;
 }

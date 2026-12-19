@@ -6,15 +6,15 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 340px;
-  background: rgba(20, 23, 31, 0.88);
-  backdrop-filter: blur(6px);
-  border: 1px solid #2a303c;
-  border-radius: 8px;
-  padding: 9px 12px;
-  color: #e5e7eb;
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  max-width: 348px;
+  background: rgba(11, 17, 24, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  padding: 10px 14px;
+  color: #e2e8f0;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52);
 }
 
 .chain-hud__top {
@@ -22,7 +22,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  font-size: 11.5px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
 }
 
 .chain-hud__status {
@@ -30,7 +31,7 @@
   align-items: center;
   gap: 6px;
   font-weight: 700;
-  color: #f3f4f6;
+  color: #f8fafc;
 }
 
 .chain-hud__dot {
@@ -40,16 +41,16 @@
 }
 
 .chain-hud__dot--live {
-  background: #3ecf5a;
-  box-shadow: 0 0 7px rgba(62, 207, 90, 0.75);
+  background: #6ee7b7;
+  box-shadow: 0 0 8px rgba(110, 231, 183, 0.85);
 }
 
 .chain-hud__dot--idle {
-  background: #6b7280;
+  background: #64748b;
 }
 
 .chain-hud__counts {
-  color: #9ca3af;
+  color: #94a3b8;
   font-weight: 600;
 }
 
@@ -63,28 +64,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: #14171f;
-  color: #e5e7eb;
-  border: 1px solid #2a303c;
-  border-radius: 5px;
-  padding: 3px 7px;
+  background: #070b11;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+  padding: 3px 9px;
   font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background-color 0.12s ease;
-}
-
-.chain-hud__pilot:hover:not(:disabled) {
-  background: #1e2430;
-  border-color: #f0a429;
-}
-
-.chain-hud__pilot:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.chain-hud__pilot-sys {
-  color: #5ec2e6;
-  font-weight: 700;
 }

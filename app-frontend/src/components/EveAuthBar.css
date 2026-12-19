@@ -6,7 +6,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.eve-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 17, 24, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .eve-auth-connect,
@@ -14,35 +26,33 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #181a20;
-  color: #f3f4f6;
-  border: 1px solid #2e323c;
-  border-radius: 7px;
-  padding: 6px 11px;
+  background: rgba(11, 17, 24, 0.88);
+  backdrop-filter: blur(12px);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+  padding: 6px 13px;
   font-size: 12.5px;
   font-weight: 600;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-.eve-auth-brand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #181a20;
-  border: 1px solid #2e323c;
-  border-radius: 7px;
-  padding: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .eve-auth-connect {
+  background: #f8fafc;
+  color: #06090e;
+  border: none;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 8px 16px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .eve-auth-connect:hover:not(:disabled) {
-  border-color: #f0a429;
-  background: #1f222a;
+  background: #6ee7b7;
+  transform: translateY(-1px);
 }
 
 .eve-auth-connect:disabled {
@@ -58,22 +68,22 @@
 }
 
 .eve-auth-dot--online {
-  background-color: #3ecf5a;
-  box-shadow: 0 0 6px rgba(62, 207, 90, 0.7);
+  background-color: #6ee7b7;
+  box-shadow: 0 0 8px rgba(110, 231, 183, 0.85);
 }
 
 .eve-auth-dot--offline {
-  background-color: #6b7280;
+  background-color: #64748b;
 }
 
 .eve-auth-name {
-  color: #f3f4f6;
+  color: #f8fafc;
   font-size: 12.5px;
 }
 
 .eve-auth-select {
   background: transparent;
-  color: #f3f4f6;
+  color: #f8fafc;
   border: none;
   font-size: 12.5px;
   font-weight: 600;
@@ -82,31 +92,33 @@
 }
 
 .eve-auth-select option {
-  background: #181a20;
-  color: #f3f4f6;
+  background: #0b1118;
+  color: #f8fafc;
 }
 
 .eve-auth-add,
 .eve-auth-disconnect {
   background: transparent;
   border: none;
-  color: #9ca3af;
+  color: #94a3b8;
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
   padding: 0 2px;
+  transition: color 0.12s ease;
 }
 
-.eve-auth-add:hover { color: #f0a429; }
-.eve-auth-disconnect:hover { color: #e05252; }
+.eve-auth-add:hover { color: #6ee7b7; }
+.eve-auth-disconnect:hover { color: #f87171; }
 
 .eve-auth-error {
   font-size: 11px;
-  color: #e05252;
-  background: rgba(20, 21, 24, 0.92);
-  border: 1px solid rgba(224, 82, 82, 0.35);
-  border-radius: 6px;
-  padding: 4px 8px;
+  color: #f87171;
+  background: rgba(11, 17, 24, 0.92);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 999px;
+  padding: 5px 10px;
   max-width: 260px;
   white-space: nowrap;
   overflow: hidden;
@@ -117,31 +129,40 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #181a20;
-  color: #d1d5db;
-  border: 1px solid #2e323c;
-  border-radius: 7px;
-  padding: 6px 11px;
-  font-size: 12px;
+  background: rgba(11, 17, 24, 0.88);
+  backdrop-filter: blur(12px);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
   font-weight: 700;
+  letter-spacing: 0.03em;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .workspace-connect-btn:hover:not(:disabled) {
-  border-color: #f0a429;
-  color: #f3f4f6;
+  border-color: rgba(110, 231, 183, 0.5);
+  color: #6ee7b7;
 }
 
 .workspace-connect-btn--connected {
-  background: rgba(20, 83, 45, 0.45);
-  border-color: rgba(62, 207, 90, 0.65);
-  color: #3ecf5a;
+  background: #6ee7b7;
+  border-color: #6ee7b7;
+  color: #06090e;
+}
+
+.workspace-connect-btn--connected .eve-auth-dot--online {
+  background-color: #06090e;
+  box-shadow: none;
 }
 
 .workspace-connect-btn--connected:hover:not(:disabled) {
-  border-color: #e05252;
+  background: rgba(248, 113, 113, 0.16);
+  border-color: #f87171;
   color: #fca5a5;
 }
 
