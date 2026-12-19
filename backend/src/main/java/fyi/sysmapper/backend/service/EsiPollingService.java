@@ -20,8 +20,12 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +35,7 @@ public class EsiPollingService {
     private static final String ESI_BASE = "https://esi.evetech.net/latest";
     private static final String SSO_TOKEN_URL = "https://login.eveonline.com/v2/oauth/token";
     private static final long HOUR_MS = 3_600_000L;
+    private static final long OFFLINE_POLL_INTERVAL_MS = 60_000L;
 
     private final CharacterSessionRepository sessionRepo;
     private final SystemNodeRepository nodeRepo;
@@ -41,6 +46,7 @@ public class EsiPollingService {
     private String eveClientId;
 
     private final RestClient restClient = RestClient.create();
+    private final Map<Long, Instant> lastPollByCharacter = new ConcurrentHashMap<>();
 
     @Scheduled(fixedDelayString = "${app.polling.interval-ms:5000}")
     @Transactional
@@ -56,6 +62,16 @@ public class EsiPollingService {
     }
 
     private void pollCharacter(CharacterSessionEntity session) {
+        Long characterId = session.getCharacterId();
+        Instant now = Instant.now();
+        if (!session.isOnline()) {
+            Instant lastPoll = lastPollByCharacter.get(characterId);
+            if (lastPoll != null && Duration.between(lastPoll, now).toMillis() < OFFLINE_POLL_INTERVAL_MS) {
+                return;
+            }
+        }
+        lastPollByCharacter.put(characterId, now);
+
         if (session.getCorporationId() == null) {
             populateCharacterAffiliation(session);
         }
