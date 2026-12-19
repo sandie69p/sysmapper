@@ -3,9 +3,11 @@ package fyi.sysmapper.backend.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
 import fyi.sysmapper.backend.entity.SystemConnectionEntity;
 import fyi.sysmapper.backend.entity.SystemNodeEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
+import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import fyi.sysmapper.backend.service.EsiPollingService;
@@ -42,6 +44,7 @@ public class MapperApiController {
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
     private final CharacterSessionRepository sessionRepo;
+    private final MapWorkspaceRepository mapRepo;
     private final EsiPollingService esiPollingService;
     private final MapPermissionService permissionService;
     private final SessionOwnerService sessionOwnerService;
@@ -98,8 +101,13 @@ public class MapperApiController {
                 .map(this::toEdgeDto)
                 .toList();
 
+        boolean trackKSpaceGates = mapRepo.findById(resolvedMapId)
+                .map(MapWorkspaceEntity::isTrackKSpaceGates)
+                .orElse(false);
+
         return Map.of(
                 "mapId", resolvedMapId,
+                "trackKSpaceGates", trackKSpaceGates,
                 "nodes", nodes,
                 "connections", connections,
                 "connectedPilots", connectedPilots

@@ -7,6 +7,7 @@ import {
   joinCustomGroup,
   upsertMapPermission,
   type CustomGroup,
+  type MapCreationScopes,
   type MapPermissions,
   type MapScopeType,
   type MapWorkspace,
@@ -19,9 +20,12 @@ interface WorkspaceBarProps {
   activeCharacter: EveCharacterSession | null
   maps: MapWorkspace[]
   groups: CustomGroup[]
+  creationScopes: MapCreationScopes
   activeMapId: string
+  trackKSpaceGates: boolean
   mapPermissions: MapPermissions
   onSelectMap: (mapId: string) => void
+  onToggleTrackKSpaceGates: (nextValue: boolean) => Promise<void>
   onConnectMap: (mapId: string) => Promise<void>
   onDisconnectMap: () => Promise<void>
   onRefreshWorkspaces: () => Promise<void>
@@ -34,9 +38,12 @@ export function WorkspaceBar({
   activeCharacter,
   maps,
   groups,
+  creationScopes,
   activeMapId,
+  trackKSpaceGates,
   mapPermissions,
   onSelectMap,
+  onToggleTrackKSpaceGates,
   onConnectMap,
   onDisconnectMap,
   onRefreshWorkspaces,
@@ -57,8 +64,27 @@ export function WorkspaceBar({
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [togglingConnection, setTogglingConnection] = useState(false)
+  const [togglingGates, setTogglingGates] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const creatableGroups = useMemo(
+    () => groups.filter((g) => Boolean(g.canCreateMaps) || (activeCharacter && g.ownerCharacterId === activeCharacter.characterId)),
+    [groups, activeCharacter],
+  )
+  const canEditSettings = mapPermissions.canManagePermissions || mapPermissions.canClear
+
+  const handleToggleGates = async () => {
+    setTogglingGates(true)
+    setError(null)
+    try {
+      await onToggleTrackKSpaceGates(!trackKSpaceGates)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore impostazioni mappa')
+    } finally {
+      setTogglingGates(false)
+    }
+  }
 
   const groupedMaps = useMemo(() => {
     const byScope: Record<MapScopeType, MapWorkspace[]> = {
@@ -138,7 +164,8 @@ export function WorkspaceBar({
   const openModal = () => {
     setError(null)
     setCreatedInviteCode(null)
-    setSelectedGroupId((curr) => curr || groups[0]?.id || '')
+    setScopeType('PERSONAL')
+    setSelectedGroupId((curr) => (creatableGroups.some((g) => g.id === curr) ? curr : creatableGroups[0]?.id || ''))
     setTab((curr) => (curr === 'permissions' && !mapPermissions.canManagePermissions ? 'map' : curr))
     setModalOpen(true)
   }
@@ -167,8 +194,8 @@ export function WorkspaceBar({
         if (!activeCharacter.allianceId) throw new Error('Il personaggio non appartiene a nessuna alleanza')
         scopeId = String(activeCharacter.allianceId)
       } else if (scopeType === 'CUSTOM') {
-        const gid = selectedGroupId || groups[0]?.id
-        if (!gid) throw new Error('Crea o unisciti prima a un gruppo custom')
+        const gid = selectedGroupId || creatableGroups[0]?.id
+        if (!gid) throw new Error('Non hai gruppi in cui puoi creare mappe')
         scopeId = gid
       }
 
@@ -325,6 +352,18 @@ export function WorkspaceBar({
         </button>
       )}
 
+      {canEditSettings && (
+        <button
+          type="button"
+          className={`workspace-connect-btn${trackKSpaceGates ? ' workspace-connect-btn--connected' : ''}`}
+          onClick={() => void handleToggleGates()}
+          disabled={togglingGates}
+          title="Attiva o disattiva il tracciamento automatico dei salti stargate K-Space → K-Space"
+        >
+          K-Space Gates: {trackKSpaceGates ? 'ON' : 'OFF'}
+        </button>
+      )}
+
       {confirmDeleteOpen && activeCharacter && (
         <div
           className="workspace-modal-backdrop"
@@ -431,25 +470,25 @@ export function WorkspaceBar({
                   <label>Ambito (Scope)</label>
                   <select value={scopeType} onChange={(e) => setScopeType(e.target.value as MapScopeType)}>
                     <option value="PERSONAL">Personal (solo tu)</option>
-                    <option value="CORP" disabled={!activeCharacter.corporationId}>
-                      Corp {!activeCharacter.corporationId ? '(caricamento...)' : ''}
-                    </option>
-                    <option value="ALLIANCE" disabled={!activeCharacter.allianceId}>
-                      Alliance {!activeCharacter.allianceId ? '(nessuna alleanza)' : ''}
-                    </option>
-                    <option value="CUSTOM" disabled={groups.length === 0}>
-                      Custom Group {groups.length === 0 ? '(nessun gruppo)' : ''}
-                    </option>
+                    {creationScopes.corp && activeCharacter.corporationId && (
+                      <option value="CORP">Corp</option>
+                    )}
+                    {creationScopes.alliance && activeCharacter.allianceId && (
+                      <option value="ALLIANCE">Alliance</option>
+                    )}
+                    {creatableGroups.length > 0 && (
+                      <option value="CUSTOM">Custom Group</option>
+                    )}
                   </select>
                 </div>
-                {scopeType === 'CUSTOM' && groups.length > 0 && (
+                {scopeType === 'CUSTOM' && creatableGroups.length > 0 && (
                   <div className="workspace-modal__field">
                     <label>Gruppo</label>
                     <select
-                      value={selectedGroupId || groups[0]?.id || ''}
+                      value={selectedGroupId || creatableGroups[0]?.id || ''}
                       onChange={(e) => setSelectedGroupId(e.target.value)}
                     >
-                      {groups.map((g) => (
+                      {creatableGroups.map((g) => (
                         <option key={g.id} value={g.id}>{g.name}</option>
                       ))}
                     </select>

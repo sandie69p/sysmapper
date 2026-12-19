@@ -3,10 +3,12 @@ package fyi.sysmapper.backend.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
 import fyi.sysmapper.backend.entity.SystemCatalogEntity;
 import fyi.sysmapper.backend.entity.SystemConnectionEntity;
 import fyi.sysmapper.backend.entity.SystemNodeEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
+import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import jakarta.annotation.PreDestroy;
@@ -59,6 +61,7 @@ public class EsiPollingService {
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
     private final SystemCatalogService catalogService;
+    private final MapWorkspaceRepository mapRepo;
     private final MapPermissionService permissionService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
@@ -447,6 +450,23 @@ public class EsiPollingService {
     }
 
     private void handleSystemTransition(Long prevSystemId, long newSystemId, String mapId) {
+        if (prevSystemId != null && prevSystemId != newSystemId) {
+            boolean trackKSpaceGates = mapRepo.findById(mapId)
+                    .map(MapWorkspaceEntity::isTrackKSpaceGates)
+                    .orElse(false);
+            if (!trackKSpaceGates && catalogService.hasStargateLink(prevSystemId, newSystemId)) {
+                String prevClass = catalogService.findById(prevSystemId)
+                        .map(SystemCatalogEntity::getSystemClass)
+                        .orElse(null);
+                String newClass = catalogService.findById(newSystemId)
+                        .map(SystemCatalogEntity::getSystemClass)
+                        .orElse(null);
+                if (isKSpaceClass(prevClass) && isKSpaceClass(newClass)) {
+                    return;
+                }
+            }
+        }
+
         SystemNodeEntity prevNode = prevSystemId != null
                 ? nodeRepo.findBySolarSystemIdAndMapIdScoped(prevSystemId, mapId).orElse(null)
                 : null;
@@ -533,6 +553,12 @@ public class EsiPollingService {
                 .name(name)
                 .currentLocation(true)
                 .build());
+    }
+
+    private static boolean isKSpaceClass(String sysClass) {
+        return "hs".equalsIgnoreCase(sysClass)
+                || "ls".equalsIgnoreCase(sysClass)
+                || "ns".equalsIgnoreCase(sysClass);
     }
 
     private String inferClass(long id, String name, double sec) {

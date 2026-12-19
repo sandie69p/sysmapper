@@ -6,9 +6,12 @@ import type { ConnectedPilot, ResolvedSystem } from '../types/eve'
 import {
   fetchAccessibleMaps,
   fetchCharacterGroups,
+  fetchCreationScopes,
   fetchMapPermissions,
   setCharacterActiveMap,
+  updateMapSettings,
   type CustomGroup,
+  type MapCreationScopes,
   type MapPermissions,
   type MapWorkspace,
 } from '../services/workspace'
@@ -99,6 +102,12 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   )
   const [maps, setMaps] = useState<MapWorkspace[]>([])
   const [groups, setGroups] = useState<CustomGroup[]>([])
+  const [creationScopes, setCreationScopes] = useState<MapCreationScopes>({
+    personal: true,
+    corp: false,
+    alliance: false,
+  })
+  const [trackKSpaceGates, setTrackKSpaceGates] = useState(false)
   const [connectedPilots, setConnectedPilots] = useState<ConnectedPilot[]>([])
   const [mapPermissions, setMapPermissions] = useState<MapPermissions>({
     canView: true,
@@ -247,11 +256,17 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
     fetch(`/api/map?mapId=${mapParam}${charParam}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { nodes?: SystemNodeData[]; connections?: unknown[]; connectedPilots?: ConnectedPilot[] } | null) => {
+      .then((data: {
+        nodes?: SystemNodeData[]
+        connections?: unknown[]
+        connectedPilots?: ConnectedPilot[]
+        trackKSpaceGates?: boolean
+      } | null) => {
         if (cancelled || !data) return
         setNodes(data.nodes ?? [])
         setConnections(normalizeConnections(data.connections ?? []))
         setConnectedPilots(data.connectedPilots ?? [])
+        setTrackKSpaceGates(Boolean(data.trackKSpaceGates))
       })
       .catch(() => {})
       .finally(() => {
@@ -296,11 +311,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           nodes?: SystemNodeData[]
           connections?: unknown[]
           connectedPilots?: ConnectedPilot[]
+          trackKSpaceGates?: boolean
         }
         const serverNodes = data.nodes ?? []
         const serverConnections = normalizeConnections(data.connections ?? [])
 
         setConnectedPilots(data.connectedPilots ?? [])
+        if (typeof data.trackKSpaceGates === 'boolean') {
+          setTrackKSpaceGates(data.trackKSpaceGates)
+        }
         setNodes((prev) => {
           const draggingId = dragNodeRef.current?.id
           if (!draggingId) return serverNodes
@@ -415,13 +434,18 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       setMaps(nextMaps)
       if (!activeCharacterId) {
         setGroups([])
+        setCreationScopes({ personal: true, corp: false, alliance: false })
         if (nextMaps[0]?.id && (activeMapIdRef.current === 'default' || !activeMapIdRef.current)) {
           setActiveMapId(nextMaps[0].id)
         }
         return
       }
-      const nextGroups = await fetchCharacterGroups(activeCharacterId)
+      const [nextGroups, nextScopes] = await Promise.all([
+        fetchCharacterGroups(activeCharacterId),
+        fetchCreationScopes(activeCharacterId),
+      ])
       setGroups(nextGroups)
+      setCreationScopes(nextScopes)
       if (activeMapIdRef.current === 'default' && nextMaps[0]?.id) {
         setActiveMapId(nextMaps[0].id)
       }
@@ -751,9 +775,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           activeCharacter={eve.activeCharacter}
           maps={maps}
           groups={groups}
+          creationScopes={creationScopes}
           activeMapId={activeMapId}
+          trackKSpaceGates={trackKSpaceGates}
           mapPermissions={mapPermissions}
           onSelectMap={handleSelectMap}
+          onToggleTrackKSpaceGates={async (nextValue) => {
+            const res = await updateMapSettings(activeMapId, activeCharacterId, nextValue)
+            setTrackKSpaceGates(res.trackKSpaceGates)
+          }}
           onConnectMap={async (mapId) => {
             if (!activeCharacterId) return
             await eve.connectToMap(activeCharacterId, mapId)

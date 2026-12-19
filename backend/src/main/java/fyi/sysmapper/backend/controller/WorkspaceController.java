@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -73,12 +74,16 @@ public class WorkspaceController {
         String personalDefaultId = sessionOwnerService.getPersonalDefaultMapId(ownerId);
 
         List<Map<String, Object>> output = new ArrayList<>();
+        boolean personalTrackGates = mapRepo.findById(personalDefaultId)
+                .map(MapWorkspaceEntity::isTrackKSpaceGates)
+                .orElse(false);
         var personalDefault = new LinkedHashMap<String, Object>();
         personalDefault.put("id", personalDefaultId);
         personalDefault.put("name", "Default (Personal)");
         personalDefault.put("ownerCharacterId", characterId);
         personalDefault.put("scopeType", "PERSONAL");
         personalDefault.put("scopeId", ownerId);
+        personalDefault.put("trackKSpaceGates", personalTrackGates);
         personalDefault.put("canDelete", false);
         output.add(personalDefault);
 
@@ -167,6 +172,10 @@ public class WorkspaceController {
                 ? String.valueOf(payload.get("scopeId")).trim()
                 : String.valueOf(ownerCharacterId);
 
+        if (!permissionService.canCreateMapInScope(ownerCharacterId, scopeType, scopeId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to create maps in this scope");
+        }
+
         boolean primaryForScope = (scopeType == MapScopeType.CORP || scopeType == MapScopeType.ALLIANCE)
                 && mapRepo.findByScopeTypeAndScopeId(scopeType, scopeId).isEmpty();
 
@@ -177,6 +186,7 @@ public class WorkspaceController {
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .primaryForScope(primaryForScope)
+                .trackKSpaceGates(false)
                 .createdAt(System.currentTimeMillis())
                 .build());
 
@@ -293,8 +303,65 @@ public class WorkspaceController {
         return group;
     }
 
+    @PatchMapping("/maps/{mapId}/settings")
+    @Transactional
+    public Map<String, Object> updateMapSettings(
+            @PathVariable String mapId,
+            @RequestParam(value = "characterId", required = false) Long characterId,
+            @RequestBody Map<String, Object> payload,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String resolvedMapId = "default".equals(mapId) ? sessionOwnerService.getPersonalDefaultMapId(ownerId) : mapId.trim();
+        Long requesterId = characterId != null
+                ? characterId
+                : (payload.get("characterId") instanceof Number n ? n.longValue() : null);
+
+        boolean allowed = permissionService.canManagePermissions(resolvedMapId, requesterId)
+                || permissionService.canClearMap(resolvedMapId, requesterId, ownerId);
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to update settings for this map");
+        }
+
+        boolean trackKSpaceGates = Boolean.TRUE.equals(payload.get("trackKSpaceGates"));
+        MapWorkspaceEntity entity = mapRepo.findById(resolvedMapId).orElseGet(() -> {
+            if (!resolvedMapId.startsWith("personal:")) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Map not found");
+            }
+            return MapWorkspaceEntity.builder()
+                    .id(resolvedMapId)
+                    .name("Default (Personal)")
+                    .ownerCharacterId(requesterId)
+                    .scopeType(MapScopeType.PERSONAL)
+                    .scopeId(ownerId)
+                    .primaryForScope(true)
+                    .createdAt(System.currentTimeMillis())
+                    .build();
+        });
+        entity.setTrackKSpaceGates(trackKSpaceGates);
+        mapRepo.save(entity);
+        return Map.of("mapId", resolvedMapId, "trackKSpaceGates", entity.isTrackKSpaceGates());
+    }
+
+    @GetMapping("/maps/creation-scopes")
+    public Map<String, Object> getCreationScopes(
+            @RequestParam("characterId") Long characterId,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
+        if (session == null || !ownerId.equals(session.getSessionOwnerId())) {
+            return Map.of("personal", true, "corp", false, "alliance", false);
+        }
+        boolean canCorp = session.getCorporationId() != null
+                && permissionService.canCreateMapInScope(characterId, MapScopeType.CORP, String.valueOf(session.getCorporationId()));
+        boolean canAlliance = session.getAllianceId() != null
+                && permissionService.canCreateMapInScope(characterId, MapScopeType.ALLIANCE, String.valueOf(session.getAllianceId()));
+        return Map.of("personal", true, "corp", canCorp, "alliance", canAlliance);
+    }
+
     @GetMapping("/groups")
-    public List<CustomGroupEntity> listGroups(
+    public List<Map<String, Object>> listGroups(
             @RequestParam("characterId") Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
@@ -307,7 +374,18 @@ public class WorkspaceController {
                 .map(CustomGroupMemberEntity::getGroupId)
                 .toList();
         if (groupIds.isEmpty()) return List.of();
-        return groupRepo.findByIdIn(groupIds);
+        return groupRepo.findByIdIn(groupIds).stream()
+                .map(g -> {
+                    var dto = new LinkedHashMap<String, Object>();
+                    dto.put("id", g.getId());
+                    dto.put("name", g.getName());
+                    dto.put("ownerCharacterId", g.getOwnerCharacterId());
+                    dto.put("inviteCode", g.getInviteCode());
+                    dto.put("createdAt", g.getCreatedAt());
+                    dto.put("canCreateMaps", permissionService.canCreateMapInScope(characterId, MapScopeType.CUSTOM, g.getId()));
+                    return (Map<String, Object>) dto;
+                })
+                .toList();
     }
 
     @GetMapping("/maps/{mapId}/permissions")
@@ -455,6 +533,7 @@ public class WorkspaceController {
             String groupName = groupNamesById.get(m.getScopeId());
             if (groupName != null) dto.put("groupName", groupName);
         }
+        dto.put("trackKSpaceGates", m.isTrackKSpaceGates());
         dto.put("canDelete", permissionService.canDeleteMap(m.getId(), characterId));
         return dto;
     }

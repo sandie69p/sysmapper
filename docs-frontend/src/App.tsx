@@ -1,19 +1,59 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
-interface DocSection {
+interface DocSectionMeta {
   id: string
-  label: string
+  navLabel: string
+  sidebarLabel: string
+  keywords: string
 }
 
-const SECTIONS: DocSection[] = [
-  { id: 'overview', label: 'Overview & Closed Beta' },
-  { id: 'getting-started', label: 'Getting Started & Privacy' },
-  { id: 'tactical-map', label: 'Tactical Map & WH Intel' },
-  { id: 'permissions', label: 'Corp & Alliance Permissions' },
+const SECTIONS: DocSectionMeta[] = [
+  {
+    id: 'overview',
+    navLabel: 'Overview',
+    sidebarLabel: 'Overview & Closed Beta',
+    keywords: 'overview closed beta 500 pilots introduction corp alliance esi virtual threads',
+  },
+  {
+    id: 'privacy',
+    navLabel: 'Privacy & OpSec',
+    sidebarLabel: 'Privacy & Explicit Connect',
+    keywords:
+      'privacy opsec sso pkce scopes httponly session isolation connect disconnect anonymous pilotcount hud',
+  },
+  {
+    id: 'tactical',
+    navLabel: 'Tactical Intel',
+    sidebarLabel: 'Tactical Map & Wormhole Math',
+    keywords:
+      'tactical map wormhole k-space gates off on stargate j-space inspector mass min max fresh reduced critical eol max jump show info',
+  },
+  {
+    id: 'permissions',
+    navLabel: 'Permissions',
+    sidebarLabel: 'Corp, Alliance & Group Permissions',
+    keywords:
+      'permissions default personal corp alliance ceo executor custom group invite code view map clear delete',
+  },
 ]
 
 export function App() {
   const [activeId, setActiveId] = useState<string>('overview')
+  const [searchQuery, setSearchQuery] = useState<string>('')
+
+  const trimmedQuery = searchQuery.trim().toLowerCase()
+
+  const matchingIds = useMemo(() => {
+    if (!trimmedQuery) return new Set(SECTIONS.map((s) => s.id))
+    return new Set(
+      SECTIONS.filter(
+        (s) =>
+          s.sidebarLabel.toLowerCase().includes(trimmedQuery) ||
+          s.navLabel.toLowerCase().includes(trimmedQuery) ||
+          s.keywords.includes(trimmedQuery),
+      ).map((s) => s.id),
+    )
+  }, [trimmedQuery])
 
   const jumpTo = (id: string) => {
     setActiveId(id)
@@ -23,27 +63,98 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <a className="topbar__brand" href="https://docs.sysmapper.fyi">
-          <img
-            src="/icon-96x96.png"
-            alt="SysMapper"
-            width={24}
-            height={24}
-            style={{ display: 'block', borderRadius: 5 }}
-          />
-          <span>SysMapper</span>
-          <span className="topbar__badge">Docs</span>
-        </a>
-        <nav className="topbar__nav" aria-label="Site switcher">
-          <a className="topbar__link" href="https://app.sysmapper.fyi">App</a>
-          <a className="topbar__link topbar__link--active" href="https://docs.sysmapper.fyi">Docs</a>
-          <a className="topbar__link" href="https://dev.sysmapper.fyi">Dev</a>
-        </nav>
+        <div className="topbar__left">
+          <a className="topbar__brand" href="https://docs.sysmapper.fyi">
+            <img src="/icon-96x96.png" alt="SysMapper" width={24} height={24} />
+            <span>SysMapper</span>
+          </a>
+
+          <div className="topbar__links">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="topbar__nav-btn"
+                onClick={() => jumpTo(s.id)}
+              >
+                {s.navLabel}
+              </button>
+            ))}
+          </div>
+
+          <div className="topbar__portal" aria-label="Portal switcher">
+            <a className="topbar__portal-link topbar__portal-link--active" href="https://docs.sysmapper.fyi">
+              Docs
+            </a>
+            <a className="topbar__portal-link" href="https://dev.sysmapper.fyi">
+              Dev
+            </a>
+          </div>
+        </div>
+
+        <div className="topbar__right">
+          <div className="search-box">
+            <svg
+              className="search-box__icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              className="search-box__input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search docs..."
+              aria-label="Search documentation"
+            />
+          </div>
+          <a className="pill-cta" href="https://app.sysmapper.fyi">
+            LAUNCH APP
+          </a>
+        </div>
       </header>
 
+      <section className="hero">
+        <div className="hero__grid" aria-hidden="true" />
+        <div className="hero__inner">
+          <div className="hero__eyebrow">
+            <span className="hero__dot" />
+            <span>Operational Documentation · EVE Online</span>
+          </div>
+          <h1 className="hero__title">
+            <span className="hero__title-accent">Tactical Chain Intelligence</span>
+            <span className="hero__title-main">Built for J-Space.</span>
+          </h1>
+          <p className="hero__subtitle">
+            Zero-lag wormhole mapping powered by parallel Virtual-Thread ESI ingestion, strict
+            session isolation, and anonymous system presence designed for uncompromising fleet OpSec.
+          </p>
+          <div className="hero__actions">
+            <button type="button" className="pill-cta" onClick={() => jumpTo('overview')}>
+              EXPLORE DOCS
+            </button>
+            <a className="pill-cta pill-cta--ghost" href="https://app.sysmapper.fyi">
+              OPEN APP →
+            </a>
+          </div>
+        </div>
+        <div className="announcement-bar">
+          Closed Beta Active — 500 slots available for Wormhole Corporations &amp; Alliances ·
+          <a href="https://app.sysmapper.fyi">Request Onboarding →</a>
+        </div>
+      </section>
+
       <div className="layout">
-        <aside className="sidebar" aria-label="Documentation sections">
-          <p className="sidebar__heading">User &amp; Corp Guide</p>
+        <aside className="sidebar" aria-label="Documentation index">
+          <p className="sidebar__heading">Quick Navigation</p>
           <ul className="sidebar__list">
             {SECTIONS.map((s) => (
               <li key={s.id}>
@@ -52,7 +163,7 @@ export function App() {
                   className={`sidebar__btn${activeId === s.id ? ' sidebar__btn--active' : ''}`}
                   onClick={() => jumpTo(s.id)}
                 >
-                  {s.label}
+                  {s.sidebarLabel}
                 </button>
               </li>
             ))}
@@ -60,131 +171,216 @@ export function App() {
         </aside>
 
         <main className="content">
-          <section id="overview" className="doc-section">
-            <div className="doc-section__eyebrow">01 · Introduction</div>
-            <h1>SysMapper Overview &amp; Closed Beta</h1>
-            <p>
-              SysMapper is a real-time EVE Online wormhole and chain mapping platform built for
-              scouts, wormhole corporations, and null-sec alliances. Every jump made by a
-              connected pilot is detected automatically via ESI and rendered on a shared tactical
-              canvas with live system metadata and connection lifecycles.
-            </p>
-            <div className="callout">
-              <strong>Closed Beta Access:</strong> SysMapper is currently operating in a controlled
-              Closed Beta capped at <strong>500 total pilots</strong> across participating
-              corporations and alliances. This cap guarantees low-latency ESI polling and sub-second
-              chain synchronization for every active fleet.
+          {matchingIds.size === 0 && (
+            <div className="search-empty">
+              No sections match <strong>&ldquo;{searchQuery}&rdquo;</strong>. Clear the search box to
+              view all documentation.
             </div>
-            <h3>Key Capabilities</h3>
-            <ul>
-              <li>Automatic K-Space and J-Space chain discovery with Stargate vs. Wormhole classification.</li>
-              <li>Real-time pilot presence badges in the bottom-left Chain HUD with one-click camera focus.</li>
-              <li>Multi-workspace isolation for Personal, Corporation, Alliance, and invite-only Custom Groups.</li>
-              <li>Granular Clear permissions backed by live Corporation and Alliance CEO verification.</li>
-            </ul>
-          </section>
+          )}
 
-          <section id="getting-started" className="doc-section">
-            <div className="doc-section__eyebrow">02 · Authentication &amp; Security</div>
-            <h2>Getting Started &amp; Privacy</h2>
-            <p>
-              Sign in directly through EVE Online Single Sign-On (SSO) using OAuth2 Authorization
-              Code with PKCE. Click <strong>Connect EVE</strong> in the top-left bar, authorize
-              your pilot on CCP&apos;s official login portal, and you will be returned straight to
-              your active map.
-            </p>
-            <div className="callout callout--privacy">
-              <strong>Strict Least-Privilege Scopes:</strong> SysMapper requests <em>only</em> the
-              two read-only location scopes required to track jumps. It never requests wallet,
-              assets, mail, contacts, or hangar access.
-            </div>
-            <div className="scope-grid">
-              <div className="scope-card">
-                <div className="scope-card__title">Online Status</div>
-                <span className="scope-card__code">esi-location.read_online.v1</span>
-                <div className="scope-card__desc">
-                  Detects whether your pilot is currently logged in to Tranquility so SysMapper can
-                  pause location checks while you are offline.
+          {matchingIds.has('overview') && (
+            <section
+              id="overview"
+              className={`doc-section${trimmedQuery ? ' doc-section--match' : ''}`}
+            >
+              <div className="doc-section__eyebrow">01 · Overview &amp; Closed Beta</div>
+              <h2>Operational Overview</h2>
+              <p>
+                SysMapper is a real-time EVE Online chain mapper engineered for wormhole
+                corporations, scouts, and null-sec alliances. Connected pilots trigger automatic
+                ESI jump tracking rendered on a shared tactical canvas backed by live SDE and
+                Anoik.is system metadata.
+              </p>
+              <div className="callout callout--amber">
+                <strong>Closed Beta Cap:</strong> Access is currently limited to{' '}
+                <strong>500 total pilots</strong> across onboarded corporations and alliances to
+                preserve deterministic polling latency and responsive chain synchronization.
+              </div>
+              <div className="card-grid">
+                <div className="info-card">
+                  <div className="info-card__title">Automatic Jump Ingestion</div>
+                  <span className="info-card__code">STARGATE / WORMHOLE</span>
+                  <div className="info-card__desc">
+                    Server-side classification using CCP SDE stargate adjacencies and Anoik.is
+                    wormhole class, effect, and static metadata.
+                  </div>
+                </div>
+                <div className="info-card">
+                  <div className="info-card__title">OpSec by Design</div>
+                  <span className="info-card__code">ANONYMOUS PRESENCE</span>
+                  <div className="info-card__desc">
+                    Nodes display only anonymous pilot counts, never character names or personal
+                    location highlights.
+                  </div>
+                </div>
+                <div className="info-card">
+                  <div className="info-card__title">Scoped Workspaces</div>
+                  <span className="info-card__code">CORP / ALLIANCE / GROUP</span>
+                  <div className="info-card__desc">
+                    Isolated maps with live CEO/Executor verification and per-map permission flags
+                    for custom scout groups.
+                  </div>
                 </div>
               </div>
-              <div className="scope-card">
-                <div className="scope-card__title">Solar System Location</div>
-                <span className="scope-card__code">esi-location.read_location.v1</span>
-                <div className="scope-card__desc">
-                  Reads your pilot&apos;s current solar system ID to automatically draw nodes and
-                  connections as you jump gates or wormholes.
+            </section>
+          )}
+
+          {matchingIds.has('privacy') && (
+            <section
+              id="privacy"
+              className={`doc-section${trimmedQuery ? ' doc-section--match' : ''}`}
+            >
+              <div className="doc-section__eyebrow">02 · Privacy &amp; OpSec</div>
+              <h2>Privacy &amp; Explicit Connect</h2>
+              <p>
+                Authentication runs through EVE Online SSO (OAuth2 Authorization Code + PKCE).
+                Every browser receives an isolated <code>HttpOnly</code> session cookie: characters
+                linked on your device are strictly private to your session and are never exposed to
+                other users or browsers.
+              </p>
+              <div className="card-grid">
+                <div className="info-card">
+                  <div className="info-card__title">Online Status Scope</div>
+                  <span className="info-card__code">esi-location.read_online.v1</span>
+                  <div className="info-card__desc">
+                    Detects whether a pilot is online on Tranquility so offline pilots stop
+                    generating location queries immediately.
+                  </div>
+                </div>
+                <div className="info-card">
+                  <div className="info-card__title">Location Scope</div>
+                  <span className="info-card__code">esi-location.read_location.v1</span>
+                  <div className="info-card__desc">
+                    Reads the current solar system ID only while the pilot is online and explicitly
+                    connected to a map.
+                  </div>
                 </div>
               </div>
-            </div>
-            <h3>Server-Side Token Handling</h3>
-            <p>
-              After the initial PKCE exchange, your OAuth2 access and refresh tokens are persisted
-              server-side in PostgreSQL. Token refreshes and ESI polling happen exclusively on the
-              backend, and tokens are never serialized back into HTTP API responses.
-            </p>
-          </section>
+              <div className="callout">
+                <strong>Zero Token Exposure:</strong> OAuth2 access and refresh tokens are stored
+                and refreshed exclusively server-side in PostgreSQL. They are marked write-only and
+                never serialized back into API responses.
+              </div>
+              <h3>Viewing vs. Connect / Disconnect</h3>
+              <p>
+                Choosing a map from the dropdown opens it for <strong>viewing only</strong>. Even if
+                a pilot is online in EVE Online, SysMapper will <strong>not</strong> record jumps or
+                count their presence on a map until you click the explicit <strong>Connect</strong>{' '}
+                button next to the selector. Click <strong>Disconnect</strong> anytime to detach
+                tracking from the active map.
+              </p>
+              <h3>Anonymous Presence Model</h3>
+              <p>
+                System nodes never show pilot names or green personal borders. Instead, each node
+                displays anonymous pilot icons matching <code>pilotCount</code> (connected, online
+                pilots currently in that system). The bottom-left Chain HUD lists which pilots are
+                connected to the map without disclosing their solar system.
+              </p>
+            </section>
+          )}
 
-          <section id="tactical-map" className="doc-section">
-            <div className="doc-section__eyebrow">03 · Chain Intelligence</div>
-            <h2>Tactical Map &amp; Wormhole Intel</h2>
-            <p>
-              Systems are color-coded by space class: High-Sec (<strong>HS</strong>), Low-Sec (
-              <strong>LS</strong>), Null-Sec (<strong>NS</strong>), <strong>Thera</strong>, and
-              J-Space classes <strong>C1–C6</strong> (plus Shattered variants). Each node displays
-              static exits, planetary composition indicators, and active pilot markers.
-            </p>
-            <h3>Connection States &amp; Mass Tracking</h3>
-            <p>
-              Solid lines represent permanent Stargates; dashed lines represent Wormholes. Click any
-              wormhole connection to open the right-side Inspector and update intel in real time:
-            </p>
-            <div className="pill-row">
-              <span className="status-pill status-pill--fresh">Stable (Fresh)</span>
-              <span className="status-pill status-pill--reduced">Destab (Reduced)</span>
-              <span className="status-pill status-pill--critical">Critical</span>
-              <span className="status-pill status-pill--eol">EOL (&lt; 4h)</span>
-            </div>
-            <ul>
-              <li>
-                <strong>System Inspector:</strong> Click any system node to view security status,
-                region, static wormhole destinations, full wormhole effect bonuses/penalties, and
-                online pilots currently in-system.
-              </li>
-              <li>
-                <strong>Wormhole Inspector:</strong> Set the wormhole code (e.g. <code>U210</code>),
-                toggle mass state (changing line color and thickness), mark <strong>EOL</strong>{' '}
-                (displaying a pulsing badge on the arc), or paste raw EVE <em>Show Info</em> text.
-              </li>
-            </ul>
-          </section>
+          {matchingIds.has('tactical') && (
+            <section
+              id="tactical"
+              className={`doc-section${trimmedQuery ? ' doc-section--match' : ''}`}
+            >
+              <div className="doc-section__eyebrow">03 · Tactical Map &amp; Wormhole Math</div>
+              <h2>Tactical Map &amp; Intel</h2>
+              <p>
+                K-Space (<strong>HS</strong>, <strong>LS</strong>, <strong>NS</strong>) and J-Space
+                (<strong>C1–C6</strong>, <strong>Thera</strong>, Shattered) systems display static
+                exits, planetary compositions, and wormhole effect tags. Solid arcs indicate
+                permanent stargates; dashed arcs represent wormholes.
+              </p>
+              <h3>K-Space Gates Toggle (OFF / ON)</h3>
+              <ul>
+                <li>
+                  <strong>OFF (default):</strong> Jumping out of J-Space into K-Space records the
+                  first civilian exit system so your way out remains visible, while ignoring
+                  subsequent <code>K-Space → K-Space</code> stargate hops.
+                </li>
+                <li>
+                  <strong>ON:</strong> Tracks and draws all <code>K-Space → K-Space</code> stargate
+                  connections normally.
+                </li>
+              </ul>
+              <h3>Mass States &amp; Numeric Interval</h3>
+              <div className="pill-row">
+                <span className="status-pill status-pill--fresh">Fresh · 50%–110% M₀</span>
+                <span className="status-pill status-pill--reduced">Reduced · 10%–50% M₀</span>
+                <span className="status-pill status-pill--critical">Critical · 0%–10% M₀</span>
+                <span className="status-pill status-pill--eol">EOL · &lt; 4h</span>
+              </div>
+              <p>
+                Click any wormhole arc to open the right-side Inspector Panel. You can assign the
+                wormhole code (e.g. <code>U210</code>), set mass state (updating line color and
+                thickness), flag <strong>EOL</strong> (pulsing badge on the arc), or paste raw EVE{' '}
+                <em>Show Info</em> text. For known codes (excluding <code>K162</code>), the
+                Inspector calculates the remaining mass interval{' '}
+                <strong>[M<sub>min</sub>, M<sub>max</sub>]</strong> in tonnes and displays the
+                single-jump limit (<strong>Max Jump</strong>).
+              </p>
+            </section>
+          )}
 
-          <section id="permissions" className="doc-section">
-            <div className="doc-section__eyebrow">04 · Fleet &amp; Workspace Governance</div>
-            <h2>Corp &amp; Alliance Permissions</h2>
-            <p>
-              Use the Workspace selector next to your pilot pill to switch between maps without
-              losing your active session. Switching maps updates your pilot&apos;s active tracking
-              destination so new jumps are recorded directly onto the selected chain.
-            </p>
-            <ul>
-              <li><strong>Personal:</strong> Visible only to your character.</li>
-              <li><strong>Corp:</strong> Automatically shared with all pilots in the same EVE corporation.</li>
-              <li><strong>Alliance:</strong> Automatically shared across your entire EVE alliance.</li>
-              <li><strong>Custom Group:</strong> Cross-corp/cross-alliance workspaces joined via an 8-character invite code.</li>
-            </ul>
-            <h3>Granular Clear Protection</h3>
-            <p>
-              Clearing a shared map is protected server-side. The <strong>Clear</strong> button is
-              only enabled—and <code>DELETE /api/map</code> is only accepted—for:
-            </p>
-            <ul>
-              <li>The map creator (<code>ownerCharacterId</code>).</li>
-              <li>The Corporation CEO (automatically verified against ESI) on Corp maps.</li>
-              <li>The Alliance Executor Corporation CEO on Alliance maps.</li>
-              <li>The Custom Group owner/admin on Custom maps.</li>
-              <li>Pilots explicitly granted permission in the <strong>Permessi Clear</strong> tab.</li>
-            </ul>
-          </section>
+          {matchingIds.has('permissions') && (
+            <section
+              id="permissions"
+              className={`doc-section${trimmedQuery ? ' doc-section--match' : ''}`}
+            >
+              <div className="doc-section__eyebrow">04 · Governance &amp; Access Control</div>
+              <h2>Corp, Alliance &amp; Group Permissions</h2>
+              <p>
+                Every workspace enforces server-side authorization for viewing, mapping, creating,
+                clearing, and deleting maps. The <strong>Clear</strong> button leaves a map at 0
+                nodes without re-seeding stationary pilots until their next jump.
+              </p>
+              <div className="perm-table-wrap">
+                <table className="perm-table">
+                  <thead>
+                    <tr>
+                      <th>Scope</th>
+                      <th>View &amp; Map</th>
+                      <th>Create New Maps</th>
+                      <th>Clear / Delete</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Default (Personal)</td>
+                      <td><span className="badge-yes">Session Owner</span></td>
+                      <td><span className="badge-yes">Session Owner</span></td>
+                      <td><span className="badge-opt">Clear Only</span></td>
+                    </tr>
+                    <tr>
+                      <td>Corp / Alliance (Primary)</td>
+                      <td><span className="badge-yes">All Members</span></td>
+                      <td><span className="badge-opt">CEO / Executor / Delegates</span></td>
+                      <td><span className="badge-opt">CEO / Delegates</span></td>
+                    </tr>
+                    <tr>
+                      <td>Corp / Alliance (Extra)</td>
+                      <td><span className="badge-opt">Configured Flags</span></td>
+                      <td><span className="badge-opt">CEO / Executor / Delegates</span></td>
+                      <td><span className="badge-opt">Owner / CEO / Delegates</span></td>
+                    </tr>
+                    <tr>
+                      <td>Custom Groups</td>
+                      <td><span className="badge-opt">Per-Map (View/Map)</span></td>
+                      <td><span className="badge-yes">Group Leader Only</span></td>
+                      <td><span className="badge-opt">Leader / Clear Flag</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p>
+                On <strong>Custom Groups</strong>, only the group owner/admin can create or delete
+                maps, while other members receive explicit per-map flags (<code>View</code>,{' '}
+                <code>Map</code>, <code>Clear</code>) configurable from the <strong>Permessi</strong>{' '}
+                tab.
+              </p>
+            </section>
+          )}
         </main>
       </div>
 

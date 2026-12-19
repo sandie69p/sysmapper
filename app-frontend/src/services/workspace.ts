@@ -7,6 +7,7 @@ export interface MapWorkspace {
   scopeType: MapScopeType
   scopeId: string
   groupName?: string
+  trackKSpaceGates?: boolean
   canDelete?: boolean
   createdAt?: number
 }
@@ -16,7 +17,14 @@ export interface CustomGroup {
   name: string
   ownerCharacterId: number
   inviteCode: string
+  canCreateMaps?: boolean
   createdAt?: number
+}
+
+export interface MapCreationScopes {
+  personal: boolean
+  corp: boolean
+  alliance: boolean
 }
 
 export interface MapCleaner {
@@ -211,4 +219,30 @@ export async function deleteMapWorkspace(mapId: string, characterId: number): Pr
     const text = await res.text()
     throw new Error(text || `Errore eliminazione mappa (${res.status})`)
   }
+}
+
+export async function fetchCreationScopes(characterId: number): Promise<MapCreationScopes> {
+  const res = await fetch(`/api/maps/creation-scopes?characterId=${encodeURIComponent(characterId)}`)
+  if (!res.ok) {
+    return { personal: true, corp: false, alliance: false }
+  }
+  return (await res.json()) as MapCreationScopes
+}
+
+export async function updateMapSettings(
+  mapId: string,
+  characterId: number | null,
+  trackKSpaceGates: boolean,
+): Promise<{ mapId: string; trackKSpaceGates: boolean }> {
+  const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : ''
+  const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/settings${qs}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trackKSpaceGates, characterId }),
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Errore aggiornamento impostazioni mappa (${res.status})`)
+  }
+  return (await res.json()) as { mapId: string; trackKSpaceGates: boolean }
 }

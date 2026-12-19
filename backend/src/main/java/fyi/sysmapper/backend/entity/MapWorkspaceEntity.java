@@ -33,5 +33,13 @@ public class MapWorkspaceEntity {
     @Builder.Default
     private Boolean primaryForScope = false;
 
+    @Column(columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean trackKSpaceGates = false;
+
     private Long createdAt;
+
+    public boolean isTrackKSpaceGates() {
+        return Boolean.TRUE.equals(trackKSpaceGates);
+    }
 }

@@ -177,6 +177,50 @@ public class MapPermissionService {
         return canManagePermissions(mapId, characterId);
     }
 
+    public boolean canCreateMapInScope(Long characterId, MapScopeType scopeType, String scopeId) {
+        if (characterId == null || scopeType == null) {
+            return false;
+        }
+        if (scopeType == MapScopeType.PERSONAL) {
+            return true;
+        }
+        if (scopeId == null || scopeId.isBlank()) {
+            return false;
+        }
+        if (scopeType == MapScopeType.CUSTOM) {
+            CustomGroupEntity group = groupRepo.findById(scopeId.trim()).orElse(null);
+            if (group != null && characterId.equals(group.getOwnerCharacterId())) {
+                return true;
+            }
+            CustomGroupMemberEntity member = memberRepo.findById(new CustomGroupMemberId(scopeId.trim(), characterId))
+                    .orElse(null);
+            return member != null && ("OWNER".equalsIgnoreCase(member.getRole()) || "ADMIN".equalsIgnoreCase(member.getRole()));
+        }
+        if (scopeType == MapScopeType.CORP) {
+            Long corpId = parseLong(scopeId);
+            if (corpId == null) return false;
+            Long ceoId = getCorporationCeoId(corpId);
+            if (characterId.equals(ceoId)) return true;
+            return hasManageOnPrimaryScopeMap(MapScopeType.CORP, scopeId.trim(), characterId);
+        }
+        if (scopeType == MapScopeType.ALLIANCE) {
+            Long allianceId = parseLong(scopeId);
+            if (allianceId == null) return false;
+            Long executorCorpId = getAllianceExecutorCorpId(allianceId);
+            Long ceoId = executorCorpId != null ? getCorporationCeoId(executorCorpId) : null;
+            if (characterId.equals(ceoId)) return true;
+            return hasManageOnPrimaryScopeMap(MapScopeType.ALLIANCE, scopeId.trim(), characterId);
+        }
+        return false;
+    }
+
+    private boolean hasManageOnPrimaryScopeMap(MapScopeType scopeType, String scopeId, Long characterId) {
+        List<MapWorkspaceEntity> maps = mapRepo.findByScopeTypeAndScopeId(scopeType, scopeId);
+        return maps.stream()
+                .filter(this::isPrimaryForScope)
+                .anyMatch(m -> canManagePermissions(m, characterId));
+    }
+
     private boolean canManagePermissions(MapWorkspaceEntity map, Long characterId) {
         if (characterId.equals(map.getOwnerCharacterId())) {
             return true;
