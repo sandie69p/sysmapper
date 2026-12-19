@@ -119,10 +119,31 @@
   border: 1px solid rgba(248, 113, 113, 0.35);
   border-radius: 999px;
   padding: 5px 10px;
-  max-width: 260px;
+  max-width: 280px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.eve-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(11, 17, 24, 0.88);
+  backdrop-filter: blur(12px);
+  color: #6ee7b7;
+  border: 1px solid rgba(110, 231, 183, 0.3);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.eve-beta-badge--full {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.4);
 }
 
 .workspace-connect-btn {

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { BetaStatus } from '../hooks/useEveTracker'
 import type { EveCharacterSession } from '../types/eve'
 import { DarkDropdown } from './DarkDropdown'
 import './EveAuthBar.css'
@@ -8,6 +9,7 @@ interface EveAuthBarProps {
   activeCharacter: EveCharacterSession | null
   connecting: boolean
   error: string | null
+  betaStatus?: BetaStatus | null
   onSelectCharacter: (id: number) => void
   onConnect: () => void
   onDisconnect: (id: number) => void
@@ -19,6 +21,7 @@ export function EveAuthBar({
   activeCharacter,
   connecting,
   error,
+  betaStatus,
   onSelectCharacter,
   onConnect,
   onDisconnect,
@@ -81,6 +84,14 @@ export function EveAuthBar({
         >
           {connecting ? 'Waiting SSO...' : 'Connect EVE'}
         </button>
+      )}
+      {!activeCharacter && betaStatus && (
+        <span
+          className={`eve-beta-badge${betaStatus.spotsRemaining === 0 ? ' eve-beta-badge--full' : ''}`}
+          title={`${betaStatus.spotsRemaining} spots remaining`}
+        >
+          Closed Beta: {betaStatus.activeUsers} / {betaStatus.maxUsers} pilots
+        </span>
       )}
       {children}
       {error && <span className="eve-auth-error" title={error}>{error}</span>}

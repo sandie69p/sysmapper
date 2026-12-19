@@ -5,6 +5,12 @@ import type { EveCharacterSession } from '../types/eve'
 const STORAGE_KEY = 'wh_mapper_characters_v1'
 const CHARACTER_POLL_MS = 5_000
 
+export interface BetaStatus {
+  activeUsers: number
+  maxUsers: number
+  spotsRemaining: number
+}
+
 function loadCharacters(): EveCharacterSession[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -19,6 +25,7 @@ export function useEveTracker() {
   const [activeId, setActiveId] = useState<number | null>(() => loadCharacters()[0]?.characterId ?? null)
   const [connecting, setConnecting] = useState(() => hasPendingEveCallback())
   const [error, setError] = useState<string | null>(null)
+  const [betaStatus, setBetaStatus] = useState<BetaStatus | null>(null)
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(characters))
@@ -31,16 +38,28 @@ export function useEveTracker() {
     completeEveSsoCallback()
       .then(async (session) => {
         if (cancelled || !session) return
-        setCharacters((prev) => {
-          const filtered = prev.filter((c) => c.characterId !== session.characterId)
-          return [...filtered, session]
-        })
-        setActiveId(session.characterId)
-        await fetch('/api/tracker/characters', {
+        const res = await fetch('/api/tracker/characters', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...session, active: true }),
-        }).catch(() => {})
+        })
+        if (!res.ok) {
+          let message = `Errore collegamento personaggio (${res.status})`
+          try {
+            const payload = (await res.json()) as { error?: string }
+            if (payload.error) message = payload.error
+          } catch {
+            // fallback to default message
+          }
+          throw new Error(message)
+        }
+        const saved = (await res.json()) as EveCharacterSession
+        if (cancelled) return
+        setCharacters((prev) => {
+          const filtered = prev.filter((c) => c.characterId !== saved.characterId)
+          return [...filtered, saved]
+        })
+        setActiveId(saved.characterId)
       })
       .catch((err) => {
         if (!cancelled) {
@@ -81,6 +100,22 @@ export function useEveTracker() {
       window.clearInterval(timer)
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void fetch('/api/beta/status')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: BetaStatus | null) => {
+          if (!cancelled && data) setBetaStatus(data)
+        })
+        .catch(() => {})
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [characters.length])
 
   const connect = useCallback(async () => {
     setError(null)
@@ -144,6 +179,7 @@ export function useEveTracker() {
     setActiveId: selectCharacter,
     connecting,
     error,
+    betaStatus,
     connect,
     disconnect,
     connectToMap,

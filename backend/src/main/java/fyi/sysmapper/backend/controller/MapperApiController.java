@@ -16,7 +16,9 @@ import fyi.sysmapper.backend.service.SessionOwnerService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -50,6 +52,12 @@ public class MapperApiController {
     private final SessionOwnerService sessionOwnerService;
     private final ObjectMapper objectMapper;
 
+    @Value("${sysmapper.beta.max-users:100}")
+    private int maxBetaUsers;
+
+    @Value("${sysmapper.beta.max-alts-per-session:6}")
+    private int maxAltsPerSession;
+
     private String resolveEffectiveMapId(String mapId, String sessionOwnerId) {
         if (mapId == null || mapId.isBlank() || "default".equals(mapId.trim())) {
             return sessionOwnerService.getPersonalDefaultMapId(sessionOwnerId);
@@ -60,6 +68,17 @@ public class MapperApiController {
     @GetMapping("/health")
     public Map<String, Object> health() {
         return Map.of("status", "ok");
+    }
+
+    @GetMapping("/beta/status")
+    public Map<String, Object> betaStatus() {
+        long activeUsers = sessionRepo.countDistinctActiveSessions();
+        long spotsRemaining = Math.max(0L, maxBetaUsers - activeUsers);
+        return Map.of(
+                "activeUsers", activeUsers,
+                "maxUsers", maxBetaUsers,
+                "spotsRemaining", spotsRemaining
+        );
     }
 
     @GetMapping("/map")
@@ -262,19 +281,34 @@ public class MapperApiController {
     }
 
     @PostMapping("/tracker/characters")
-    public CharacterSessionEntity upsertCharacter(
+    public ResponseEntity<?> upsertCharacter(
             @RequestBody CharacterSessionEntity session,
             HttpServletRequest request,
             HttpServletResponse response) {
         String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        sessionRepo.findById(session.getCharacterId()).ifPresent(existing -> {
+        CharacterSessionEntity existing = sessionRepo.findById(session.getCharacterId()).orElse(null);
+
+        if (existing == null) {
+            long userAlts = sessionRepo.countBySessionOwnerIdAndActiveTrue(ownerId);
+            if (userAlts == 0 && sessionRepo.countDistinctActiveSessions() >= maxBetaUsers) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "error", "Closed Beta capacity reached (" + maxBetaUsers + "/" + maxBetaUsers + " pilots)."
+                ));
+            }
+            if (userAlts >= maxAltsPerSession) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "error", "Maximum alt limit per session reached (" + maxAltsPerSession + ")."
+                ));
+            }
+        } else {
             if (session.getCorporationId() == null) session.setCorporationId(existing.getCorporationId());
             if (session.getAllianceId() == null) session.setAllianceId(existing.getAllianceId());
             if (ownerId.equals(existing.getSessionOwnerId())) {
                 if (session.getActiveMapId() == null) session.setActiveMapId(existing.getActiveMapId());
                 if (session.getConnectedMapId() == null) session.setConnectedMapId(existing.getConnectedMapId());
             }
-        });
+        }
+
         if (session.getCorporationId() == null) {
             esiPollingService.populateCharacterAffiliation(session);
         }
@@ -283,7 +317,7 @@ public class MapperApiController {
         }
         session.setSessionOwnerId(ownerId);
         session.setActive(true);
-        return sessionRepo.save(session);
+        return ResponseEntity.ok(sessionRepo.save(session));
     }
 
     @DeleteMapping("/tracker/characters/{id}")

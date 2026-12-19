@@ -193,7 +193,7 @@ export function App() {
               </p>
               <div className="callout callout--amber">
                 <strong>Closed Beta Cap:</strong> Access is currently limited to{' '}
-                <strong>500 total pilots</strong> across onboarded corporations and alliances to
+                <strong>100 total pilots</strong> across onboarded corporations and alliances to
                 preserve deterministic polling latency and responsive chain synchronization.
               </div>
               <div className="card-grid">

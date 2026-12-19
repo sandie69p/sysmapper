@@ -18,3 +18,8 @@ app:
     client-id: ${VITE_EVE_CLIENT_ID:${EVE_CLIENT_ID:}}
   polling:
     interval-ms: 5000
+
+sysmapper:
+  beta:
+    max-users: 100
+    max-alts-per-session: 6

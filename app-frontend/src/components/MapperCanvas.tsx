@@ -767,6 +767,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         activeCharacter={eve.activeCharacter}
         connecting={eve.connecting}
         error={eve.error}
+        betaStatus={eve.betaStatus}
         onSelectCharacter={eve.setActiveId}
         onConnect={eve.connect}
         onDisconnect={eve.disconnect}
