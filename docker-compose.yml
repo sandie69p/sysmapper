@@ -38,19 +38,27 @@ services:
         VITE_EVE_SCOPES: ${VITE_EVE_SCOPES:-esi-location.read_location.v1 esi-location.read_online.v1}
     restart: unless-stopped
 
+  docs-frontend:
+    build: ./docs-frontend
+    restart: unless-stopped
+
+  dev-frontend:
+    build: ./dev-frontend
+    restart: unless-stopped
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       - app-frontend
+      - docs-frontend
+      - dev-frontend
       - backend
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./docs-frontend:/srv/docs:ro
-      - ./dev-frontend:/srv/dev:ro
       - caddy_data:/data
       - caddy_config:/config
 

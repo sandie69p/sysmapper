@@ -8,11 +8,9 @@ app.sysmapper.fyi {
 }
 
 docs.sysmapper.fyi {
-  root * /srv/docs
-  file_server
+  reverse_proxy docs-frontend:80
 }
 
 dev.sysmapper.fyi {
-  root * /srv/dev
-  file_server
+  reverse_proxy dev-frontend:80
 }
