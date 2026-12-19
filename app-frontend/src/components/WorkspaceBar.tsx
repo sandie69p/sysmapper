@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
 import {
+  addMapCleaner,
   createCustomGroup,
   createMapWorkspace,
   joinCustomGroup,
+  removeMapCleaner,
   type CustomGroup,
+  type MapPermissions,
   type MapScopeType,
   type MapWorkspace,
 } from '../services/workspace'
@@ -16,19 +19,23 @@ interface WorkspaceBarProps {
   maps: MapWorkspace[]
   groups: CustomGroup[]
   activeMapId: string
+  mapPermissions: MapPermissions
   onSelectMap: (mapId: string) => void
   onRefreshWorkspaces: () => Promise<void>
+  onRefreshPermissions: () => Promise<void>
 }
 
-type ModalTab = 'map' | 'create-group' | 'join-group'
+type ModalTab = 'map' | 'create-group' | 'join-group' | 'permissions'
 
 export function WorkspaceBar({
   activeCharacter,
   maps,
   groups,
   activeMapId,
+  mapPermissions,
   onSelectMap,
   onRefreshWorkspaces,
+  onRefreshPermissions,
 }: WorkspaceBarProps) {
   const [modalOpen, setModalOpen] = useState(false)
   const [tab, setTab] = useState<ModalTab>('map')
@@ -37,6 +44,7 @@ export function WorkspaceBar({
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [groupName, setGroupName] = useState('')
   const [inviteCode, setInviteCode] = useState('')
+  const [cleanerInput, setCleanerInput] = useState('')
   const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -79,6 +87,7 @@ export function WorkspaceBar({
     setError(null)
     setCreatedInviteCode(null)
     setSelectedGroupId((curr) => curr || groups[0]?.id || '')
+    setTab((curr) => (curr === 'permissions' && !mapPermissions.canManagePermissions ? 'map' : curr))
     setModalOpen(true)
   }
 
@@ -168,6 +177,41 @@ export function WorkspaceBar({
     }
   }
 
+  const handleAddCleaner = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!activeCharacter || !cleanerInput.trim()) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      const raw = cleanerInput.trim()
+      const numericId = /^\d+$/.test(raw) ? Number(raw) : undefined
+      await addMapCleaner(activeMapId, {
+        grantedByCharacterId: activeCharacter.characterId,
+        ...(numericId ? { characterId: numericId } : { characterName: raw }),
+      })
+      setCleanerInput('')
+      await onRefreshPermissions()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore autorizzazione pilota')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleRemoveCleaner = async (targetCharacterId: number) => {
+    if (!activeCharacter) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await removeMapCleaner(activeMapId, targetCharacterId, activeCharacter.characterId)
+      await onRefreshPermissions()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore rimozione pilota')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <>
       <div className="eve-auth-pill" title="Mappa / Workspace attivo">
@@ -225,6 +269,15 @@ export function WorkspaceBar({
               >
                 Unisciti
               </button>
+              {mapPermissions.canManagePermissions && (
+                <button
+                  type="button"
+                  className={`workspace-modal__tab${tab === 'permissions' ? ' workspace-modal__tab--active' : ''}`}
+                  onClick={() => { setTab('permissions'); setError(null) }}
+                >
+                  Permessi Clear
+                </button>
+              )}
             </div>
 
             {error && <div className="workspace-modal__error">{error}</div>}
@@ -322,6 +375,46 @@ export function WorkspaceBar({
                   {submitting ? 'Accesso...' : 'Unisciti al Gruppo'}
                 </button>
               </form>
+            )}
+
+            {tab === 'permissions' && mapPermissions.canManagePermissions && (
+              <div className="workspace-modal__form">
+                <form className="workspace-modal__form" onSubmit={handleAddCleaner}>
+                  <div className="workspace-modal__field">
+                    <label>Autorizza pilota al Clear (Nome o ID)</label>
+                    <input
+                      type="text"
+                      value={cleanerInput}
+                      onChange={(e) => setCleanerInput(e.target.value)}
+                      placeholder="es. Pilot Name o 12345678"
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="workspace-modal__submit" disabled={submitting || !cleanerInput.trim()}>
+                    {submitting ? 'Salvataggio...' : 'Autorizza Clear'}
+                  </button>
+                </form>
+
+                {mapPermissions.cleaners.length > 0 && (
+                  <div className="workspace-modal__groups">
+                    <span className="workspace-modal__groups-title">Piloti autorizzati</span>
+                    {mapPermissions.cleaners.map((c) => (
+                      <div key={c.characterId} className="workspace-modal__invite-box">
+                        <span>{c.characterName}</span>
+                        <button
+                          type="button"
+                          className="workspace-modal__copy-btn"
+                          disabled={submitting}
+                          onClick={() => void handleRemoveCleaner(c.characterId)}
+                          title="Rimuovi autorizzazione"
+                        >
+                          Rimuovi
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {groups.length > 0 && (

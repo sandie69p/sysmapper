@@ -4,17 +4,22 @@ import fyi.sysmapper.backend.entity.CharacterSessionEntity;
 import fyi.sysmapper.backend.entity.CustomGroupEntity;
 import fyi.sysmapper.backend.entity.CustomGroupMemberEntity;
 import fyi.sysmapper.backend.entity.CustomGroupMemberId;
+import fyi.sysmapper.backend.entity.MapCleanerEntity;
 import fyi.sysmapper.backend.entity.MapScopeType;
 import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
 import fyi.sysmapper.backend.repository.CustomGroupMemberRepository;
 import fyi.sysmapper.backend.repository.CustomGroupRepository;
+import fyi.sysmapper.backend.repository.MapCleanerRepository;
 import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
+import fyi.sysmapper.backend.service.MapPermissionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,6 +47,8 @@ public class WorkspaceController {
     private final CustomGroupRepository groupRepo;
     private final CustomGroupMemberRepository memberRepo;
     private final CharacterSessionRepository sessionRepo;
+    private final MapCleanerRepository cleanerRepo;
+    private final MapPermissionService permissionService;
 
     @GetMapping("/maps")
     public List<MapWorkspaceEntity> listAccessibleMaps(@RequestParam("characterId") Long characterId) {
@@ -181,6 +188,57 @@ public class WorkspaceController {
                 .toList();
         if (groupIds.isEmpty()) return List.of();
         return groupRepo.findByIdIn(groupIds);
+    }
+
+    @GetMapping("/maps/{mapId}/permissions")
+    public Map<String, Object> getMapPermissions(
+            @PathVariable String mapId,
+            @RequestParam(value = "characterId", required = false) Long characterId) {
+        boolean canClear = permissionService.canClearMap(mapId, characterId);
+        boolean canManage = permissionService.canManagePermissions(mapId, characterId);
+        List<MapCleanerEntity> cleaners = cleanerRepo.findByMapId(mapId);
+        return Map.of(
+                "canClear", canClear,
+                "canManagePermissions", canManage,
+                "cleaners", cleaners
+        );
+    }
+
+    @PostMapping("/maps/{mapId}/cleaners")
+    @Transactional
+    public MapCleanerEntity addMapCleaner(
+            @PathVariable String mapId,
+            @RequestBody Map<String, Object> payload) {
+        Long grantedBy = payload.get("grantedByCharacterId") instanceof Number n ? n.longValue() : null;
+        if (!permissionService.canManagePermissions(mapId, grantedBy)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
+        }
+
+        Long targetId = payload.get("characterId") instanceof Number n ? n.longValue() : null;
+        String targetName = payload.get("characterName") != null ? String.valueOf(payload.get("characterName")).trim() : null;
+        MapPermissionService.CharacterIdentity identity = permissionService.resolveCharacterIdentity(targetId, targetName);
+        if (identity == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Character not found");
+        }
+
+        return cleanerRepo.save(MapCleanerEntity.builder()
+                .mapId(mapId)
+                .characterId(identity.characterId())
+                .characterName(identity.characterName())
+                .grantedByCharacterId(grantedBy)
+                .build());
+    }
+
+    @DeleteMapping("/maps/{mapId}/cleaners/{characterId}")
+    @Transactional
+    public void removeMapCleaner(
+            @PathVariable String mapId,
+            @PathVariable Long characterId,
+            @RequestParam("requesterCharacterId") Long requesterCharacterId) {
+        if (!permissionService.canManagePermissions(mapId, requesterCharacterId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
+        }
+        cleanerRepo.deleteByMapIdAndCharacterId(mapId, characterId);
     }
 
     private static String generateInviteCode() {

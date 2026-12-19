@@ -9,7 +9,9 @@ import fyi.sysmapper.backend.repository.CharacterSessionRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import fyi.sysmapper.backend.service.EsiPollingService;
+import fyi.sysmapper.backend.service.MapPermissionService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +39,7 @@ public class MapperApiController {
     private final SystemConnectionRepository connectionRepo;
     private final CharacterSessionRepository sessionRepo;
     private final EsiPollingService esiPollingService;
+    private final MapPermissionService permissionService;
     private final ObjectMapper objectMapper;
 
     private static String resolveMapId(String mapId) {
@@ -143,8 +147,13 @@ public class MapperApiController {
 
     @DeleteMapping("/map")
     @Transactional
-    public void clearMap(@RequestParam(value = "mapId", required = false) String mapId) {
+    public void clearMap(
+            @RequestParam(value = "mapId", required = false) String mapId,
+            @RequestParam(value = "characterId", required = false) Long characterId) {
         String resolvedMapId = resolveMapId(mapId);
+        if (!permissionService.canClearMap(resolvedMapId, characterId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to clear this map");
+        }
         connectionRepo.deleteByMapIdScoped(resolvedMapId);
         nodeRepo.deleteByMapIdScoped(resolvedMapId);
     }

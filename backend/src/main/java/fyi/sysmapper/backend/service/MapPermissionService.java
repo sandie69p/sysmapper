@@ -1,0 +1,204 @@
+package fyi.sysmapper.backend.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.CustomGroupEntity;
+import fyi.sysmapper.backend.entity.CustomGroupMemberEntity;
+import fyi.sysmapper.backend.entity.CustomGroupMemberId;
+import fyi.sysmapper.backend.entity.MapScopeType;
+import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
+import fyi.sysmapper.backend.repository.CharacterSessionRepository;
+import fyi.sysmapper.backend.repository.CustomGroupMemberRepository;
+import fyi.sysmapper.backend.repository.CustomGroupRepository;
+import fyi.sysmapper.backend.repository.MapCleanerRepository;
+import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class MapPermissionService {
+
+    private static final String ESI_BASE = "https://esi.evetech.net/latest";
+    private static final long CACHE_TTL_MS = 15 * 60_000L;
+
+    private final MapWorkspaceRepository mapRepo;
+    private final MapCleanerRepository cleanerRepo;
+    private final CustomGroupRepository groupRepo;
+    private final CustomGroupMemberRepository memberRepo;
+    private final CharacterSessionRepository sessionRepo;
+
+    private final RestClient restClient = RestClient.create();
+    private final Map<Long, CachedLong> corpCeoCache = new ConcurrentHashMap<>();
+    private final Map<Long, CachedLong> allianceExecutorCache = new ConcurrentHashMap<>();
+
+    public boolean canClearMap(String mapId, Long characterId) {
+        String resolvedMapId = resolveMapId(mapId);
+        MapWorkspaceEntity map = mapRepo.findById(resolvedMapId).orElse(null);
+        if (map == null) {
+            return "default".equals(resolvedMapId);
+        }
+        if (characterId == null) {
+            return false;
+        }
+        if (canManagePermissions(map, characterId)) {
+            return true;
+        }
+        return cleanerRepo.existsByMapIdAndCharacterId(resolvedMapId, characterId);
+    }
+
+    public boolean canManagePermissions(String mapId, Long characterId) {
+        String resolvedMapId = resolveMapId(mapId);
+        MapWorkspaceEntity map = mapRepo.findById(resolvedMapId).orElse(null);
+        if (map == null || characterId == null) {
+            return false;
+        }
+        return canManagePermissions(map, characterId);
+    }
+
+    private boolean canManagePermissions(MapWorkspaceEntity map, Long characterId) {
+        if (characterId.equals(map.getOwnerCharacterId())) {
+            return true;
+        }
+        MapScopeType scope = map.getScopeType();
+        if (scope == null) {
+            return false;
+        }
+        if (scope == MapScopeType.CORP) {
+            Long corpId = parseLong(map.getScopeId());
+            Long ceoId = corpId != null ? getCorporationCeoId(corpId) : null;
+            return characterId.equals(ceoId);
+        }
+        if (scope == MapScopeType.ALLIANCE) {
+            Long allianceId = parseLong(map.getScopeId());
+            Long executorCorpId = allianceId != null ? getAllianceExecutorCorpId(allianceId) : null;
+            Long ceoId = executorCorpId != null ? getCorporationCeoId(executorCorpId) : null;
+            return characterId.equals(ceoId);
+        }
+        if (scope == MapScopeType.CUSTOM && map.getScopeId() != null) {
+            CustomGroupEntity group = groupRepo.findById(map.getScopeId()).orElse(null);
+            if (group != null && characterId.equals(group.getOwnerCharacterId())) {
+                return true;
+            }
+            CustomGroupMemberEntity member = memberRepo.findById(new CustomGroupMemberId(map.getScopeId(), characterId))
+                    .orElse(null);
+            return member != null && ("OWNER".equalsIgnoreCase(member.getRole()) || "ADMIN".equalsIgnoreCase(member.getRole()));
+        }
+        return false;
+    }
+
+    public Long getCorporationCeoId(long corporationId) {
+        long now = System.currentTimeMillis();
+        CachedLong cached = corpCeoCache.get(corporationId);
+        if (cached != null && now < cached.expiresAt()) {
+            return cached.value();
+        }
+        try {
+            JsonNode corp = restClient.get()
+                    .uri(ESI_BASE + "/corporations/{id}/", corporationId)
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (corp != null && corp.has("ceo_id")) {
+                long ceoId = corp.get("ceo_id").asLong();
+                corpCeoCache.put(corporationId, new CachedLong(ceoId, now + CACHE_TTL_MS));
+                return ceoId;
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to fetch ESI corporation {} CEO: {}", corporationId, ex.getMessage());
+        }
+        return cached != null ? cached.value() : null;
+    }
+
+    public Long getAllianceExecutorCorpId(long allianceId) {
+        long now = System.currentTimeMillis();
+        CachedLong cached = allianceExecutorCache.get(allianceId);
+        if (cached != null && now < cached.expiresAt()) {
+            return cached.value();
+        }
+        try {
+            JsonNode alliance = restClient.get()
+                    .uri(ESI_BASE + "/alliances/{id}/", allianceId)
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (alliance != null && alliance.has("executor_corporation_id")) {
+                long corpId = alliance.get("executor_corporation_id").asLong();
+                allianceExecutorCache.put(allianceId, new CachedLong(corpId, now + CACHE_TTL_MS));
+                return corpId;
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to fetch ESI alliance {} executor corp: {}", allianceId, ex.getMessage());
+        }
+        return cached != null ? cached.value() : null;
+    }
+
+    public CharacterIdentity resolveCharacterIdentity(Long characterId, String characterName) {
+        if (characterId != null) {
+            if (characterName != null && !characterName.isBlank()) {
+                return new CharacterIdentity(characterId, characterName.trim());
+            }
+            CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
+            if (session != null && session.getCharacterName() != null) {
+                return new CharacterIdentity(characterId, session.getCharacterName());
+            }
+            try {
+                JsonNode charNode = restClient.get()
+                        .uri(ESI_BASE + "/characters/{id}/", characterId)
+                        .retrieve()
+                        .body(JsonNode.class);
+                if (charNode != null && charNode.has("name")) {
+                    return new CharacterIdentity(characterId, charNode.get("name").asText());
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to resolve character name for {}: {}", characterId, ex.getMessage());
+            }
+            return new CharacterIdentity(characterId, "Pilot " + characterId);
+        }
+
+        if (characterName != null && !characterName.isBlank()) {
+            String cleanName = characterName.trim();
+            try {
+                JsonNode idsRes = restClient.post()
+                        .uri(ESI_BASE + "/universe/ids/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(List.of(cleanName))
+                        .retrieve()
+                        .body(JsonNode.class);
+                JsonNode chars = idsRes != null ? idsRes.path("characters") : null;
+                if (chars != null && chars.isArray() && !chars.isEmpty()) {
+                    JsonNode first = chars.get(0);
+                    return new CharacterIdentity(first.get("id").asLong(), first.path("name").asText(cleanName));
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to resolve character '{}' via ESI universe/ids: {}", cleanName, ex.getMessage());
+            }
+        }
+        return null;
+    }
+
+    private static String resolveMapId(String mapId) {
+        return (mapId == null || mapId.isBlank()) ? "default" : mapId.trim();
+    }
+
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private record CachedLong(long value, long expiresAt) {
+    }
+
+    public record CharacterIdentity(long characterId, String characterName) {
+    }
+}

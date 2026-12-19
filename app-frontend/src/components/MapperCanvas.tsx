@@ -5,8 +5,10 @@ import { checkStargateLink } from '../services/systemResolver'
 import {
   fetchAccessibleMaps,
   fetchCharacterGroups,
+  fetchMapPermissions,
   setCharacterActiveMap,
   type CustomGroup,
+  type MapPermissions,
   type MapWorkspace,
 } from '../services/workspace'
 import { canonicalEdgeId, type ConnectionType, type RopeConnection, type SystemNodeData, type WhObservedState } from '../types/mapper'
@@ -95,6 +97,11 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   )
   const [maps, setMaps] = useState<MapWorkspace[]>([])
   const [groups, setGroups] = useState<CustomGroup[]>([])
+  const [mapPermissions, setMapPermissions] = useState<MapPermissions>({
+    canClear: true,
+    canManagePermissions: false,
+    cleaners: [],
+  })
   const [saved] = useState(() => loadSavedMap(initialNodes, initialConnections))
   const [nodes, setNodes] = useState<SystemNodeData[]>(saved.nodes)
   const [connections, setConnections] = useState<RopeConnection[]>(saved.connections)
@@ -347,6 +354,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     void refreshWorkspaces()
   }, [refreshWorkspaces])
 
+  const refreshPermissions = useCallback(async () => {
+    const perms = await fetchMapPermissions(activeMapId, activeCharacterId)
+    setMapPermissions(perms)
+  }, [activeMapId, activeCharacterId])
+
+  useEffect(() => {
+    void refreshPermissions()
+  }, [refreshPermissions])
+
   useEffect(() => {
     if (activeCharacterMapId && activeCharacterMapId !== activeMapIdRef.current) {
       setActiveMapId(activeCharacterMapId)
@@ -558,8 +574,11 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     setConnections([])
     setConfirmClearOpen(false)
     localStorage.removeItem(getMapStorageKey(activeMapIdRef.current))
-    fetch(`/api/map?mapId=${encodeURIComponent(activeMapIdRef.current)}`, { method: 'DELETE' }).catch(() => {})
-  }, [])
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
+    fetch(`/api/map?mapId=${encodeURIComponent(activeMapIdRef.current)}${charParam}`, {
+      method: 'DELETE',
+    }).catch(() => {})
+  }, [activeCharacterId])
 
   const fitView = useCallback(() => {
     const rect = canvasRef.current?.getBoundingClientRect()
@@ -629,11 +648,13 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           maps={maps}
           groups={groups}
           activeMapId={activeMapId}
+          mapPermissions={mapPermissions}
           onSelectMap={handleSelectMap}
           onRefreshWorkspaces={refreshWorkspaces}
+          onRefreshPermissions={refreshPermissions}
         />
       </EveAuthBar>
-      {nodes.length > 0 && (
+      {nodes.length > 0 && mapPermissions.canClear && (
         <button
           type="button"
           className="mapper-clear-btn"

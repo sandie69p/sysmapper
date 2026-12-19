@@ -17,6 +17,19 @@ export interface CustomGroup {
   createdAt?: number
 }
 
+export interface MapCleaner {
+  mapId: string
+  characterId: number
+  characterName: string
+  grantedByCharacterId: number
+}
+
+export interface MapPermissions {
+  canClear: boolean
+  canManagePermissions: boolean
+  cleaners: MapCleaner[]
+}
+
 export async function fetchAccessibleMaps(characterId: number): Promise<MapWorkspace[]> {
   const res = await fetch(`/api/maps?characterId=${encodeURIComponent(characterId)}`)
   if (!res.ok) throw new Error(`Errore caricamento mappe (${res.status})`)
@@ -86,4 +99,43 @@ export async function setCharacterActiveMap(characterId: number, activeMapId: st
     body: JSON.stringify({ activeMapId }),
   })
   if (!res.ok) throw new Error(`Errore aggiornamento mappa attiva (${res.status})`)
+}
+
+export async function fetchMapPermissions(mapId: string, characterId: number | null): Promise<MapPermissions> {
+  const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : ''
+  const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/permissions${qs}`)
+  if (!res.ok) {
+    return { canClear: mapId === 'default', canManagePermissions: false, cleaners: [] }
+  }
+  return (await res.json()) as MapPermissions
+}
+
+export async function addMapCleaner(
+  mapId: string,
+  params: { grantedByCharacterId: number; characterName?: string; characterId?: number },
+): Promise<MapCleaner> {
+  const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/cleaners`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Errore aggiunta permesso (${res.status})`)
+  }
+  return (await res.json()) as MapCleaner
+}
+
+export async function removeMapCleaner(
+  mapId: string,
+  characterId: number,
+  requesterCharacterId: number,
+): Promise<void> {
+  const res = await fetch(
+    `/api/maps/${encodeURIComponent(mapId)}/cleaners/${encodeURIComponent(characterId)}?requesterCharacterId=${encodeURIComponent(requesterCharacterId)}`,
+    { method: 'DELETE' },
+  )
+  if (!res.ok) {
+    throw new Error(`Errore rimozione permesso (${res.status})`)
+  }
 }
