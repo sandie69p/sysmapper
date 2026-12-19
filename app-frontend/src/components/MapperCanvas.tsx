@@ -14,9 +14,10 @@ import {
 import { canonicalEdgeId, type ConnectionType, type RopeConnection, type SystemNodeData, type WhObservedState } from '../types/mapper'
 import { computePortsByNode } from '../utils/ports'
 import { applyWhShowInfo } from '../utils/whShowInfo'
+import { ChainHud } from './ChainHud'
 import { EveAuthBar } from './EveAuthBar'
+import { InspectorPanel } from './InspectorPanel'
 import { SystemNode } from './SystemNode'
-import { WhInspectPopover } from './WhInspectPopover'
 import { WorkspaceBar } from './WorkspaceBar'
 import './MapperCanvas.css'
 
@@ -108,7 +109,8 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 })
   const [isPanning, setIsPanning] = useState(false)
   const [linkingFromId, setLinkingFromId] = useState<string | null>(null)
-  const [inspectState, setInspectState] = useState<{ connId: string; x: number; y: number } | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [dbHydrated, setDbHydrated] = useState(false)
@@ -128,9 +130,13 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   }, [activeMapId])
 
   useEffect(() => {
-    if (!confirmClearOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConfirmClearOpen(false)
+      if (e.key !== 'Escape') return
+      if (confirmClearOpen) setConfirmClearOpen(false)
+      else {
+        setSelectedNodeId(null)
+        setSelectedEdgeId(null)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -221,7 +227,8 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     let cancelled = false
     dirtyRef.current = false
     setDbHydrated(false)
-    setInspectState(null)
+    setSelectedNodeId(null)
+    setSelectedEdgeId(null)
     ropesRef.current.clear()
 
     const mapParam = encodeURIComponent(activeMapId)
@@ -545,7 +552,12 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     [screenToWorld],
   )
 
-  const handleCanvasPointerUp = useCallback(() => {
+  const handleCanvasPointerUp = useCallback((e: React.PointerEvent) => {
+    const dragged = dragNodeRef.current
+    if (dragged && Math.hypot(e.clientX - dragged.startX, e.clientY - dragged.startY) < 5) {
+      setSelectedNodeId(dragged.id)
+      setSelectedEdgeId(null)
+    }
     dragNodeRef.current = null
     panRef.current = null
     linkRef.current = null
@@ -556,9 +568,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
 
   const removeConnection = useCallback((id: string) => {
     setConnections((prev) => prev.filter((c) => c.id !== id))
+    setSelectedEdgeId((curr) => (curr === id ? null : curr))
     fetch(`/api/map/edges/${encodeURIComponent(id)}?mapId=${encodeURIComponent(activeMapIdRef.current)}`, {
       method: 'DELETE',
     }).catch(() => {})
+  }, [])
+
+  const handleUpdateEdge = useCallback((edgeId: string, patch: Partial<RopeConnection>) => {
+    dirtyRef.current = true
+    setConnections((prev) => prev.map((c) => (c.id === edgeId ? { ...c, ...patch } : c)))
   }, [])
 
   const handleApplyShowInfo = useCallback((edgeId: string, rawText: string) => {
@@ -567,6 +585,24 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     dirtyRef.current = true
     setConnections((prev) => prev.map((c) => (c.id === edgeId ? applyWhShowInfo(c, rawText, ts) : c)))
   }, [])
+
+  const focusNode = useCallback(
+    (nodeId: string) => {
+      const node = nodesRef.current.find((n) => n.id === nodeId)
+      if (!node) return
+      const rect = canvasRef.current?.getBoundingClientRect()
+      const vw = rect?.width ?? window.innerWidth
+      const vh = rect?.height ?? window.innerHeight
+      const { w, h } = getNodeSize(nodeId)
+      const zoom = Math.max(viewportRef.current.zoom, 0.9)
+      const x = vw * 0.5 - (node.x + w * 0.5) * zoom
+      const y = vh * 0.5 - (node.y + h * 0.5) * zoom
+      setViewport({ x, y, zoom })
+      setSelectedNodeId(nodeId)
+      setSelectedEdgeId(null)
+    },
+    [getNodeSize],
+  )
 
   const clearMap = useCallback(() => {
     dirtyRef.current = false
@@ -632,7 +668,10 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handleCanvasPointerMove}
       onPointerUp={handleCanvasPointerUp}
-      onClick={() => setInspectState(null)}
+      onClick={() => {
+        setSelectedNodeId(null)
+        setSelectedEdgeId(null)
+      }}
     >
       <EveAuthBar
         characters={eve.characters}
@@ -678,7 +717,8 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
             const maxExp = conn.maxExpiresAt
             const recommendedCheckAt = minExp !== undefined ? Math.max(conn.lastObsAt ?? 0, minExp - 3_600_000) : Infinity
             const isExpired = Boolean(maxExp !== undefined && now >= maxExp)
-            const needsCheck = !isGate && !isExpired && now >= recommendedCheckAt
+            const isEol = !isGate && conn.lifetime === 'eol'
+            const needsCheck = !isGate && !isEol && !isExpired && now >= recommendedCheckAt
 
             const ropeClass = isGate
               ? 'mapper-rope mapper-rope--stargate'
@@ -688,11 +728,14 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
                     ? 'mapper-rope--expired'
                     : conn.mass === 'critical'
                       ? 'mapper-rope--critical'
-                      : needsCheck
-                        ? 'mapper-rope--check'
-                        : conn.lifetime === 'eol'
-                          ? 'mapper-rope--eol'
-                          : '',
+                      : conn.mass === 'reduced'
+                        ? 'mapper-rope--reduced'
+                        : needsCheck
+                          ? 'mapper-rope--check'
+                          : isEol
+                            ? 'mapper-rope--eol'
+                            : '',
+                  isEol ? 'mapper-rope--eol' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')
@@ -700,7 +743,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
             const meta = [
               isGate ? 'Stargate (Permanente)' : 'Wormhole (Temporaneo)',
               conn.whCode,
-              conn.lifetime === 'eol' ? 'EOL' : null,
+              isEol ? 'EOL' : null,
               conn.mass && conn.mass !== 'fresh' ? conn.mass.toUpperCase() : null,
             ]
               .filter(Boolean)
@@ -718,7 +761,10 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
                   onClick={(e) => {
                     e.stopPropagation()
                     if (isGate) removeConnection(conn.id)
-                    else setInspectState({ connId: conn.id, x: e.clientX, y: e.clientY })
+                    else {
+                      setSelectedEdgeId(conn.id)
+                      setSelectedNodeId(null)
+                    }
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault()
@@ -726,24 +772,25 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
                   }}
                 >
                   <title>
-                    {isGate ? `${meta} — Click per scollegare` : `${meta} — Click: Show Info · Click destro: scollega`}
+                    {isGate ? `${meta} — Click per scollegare` : `${meta} — Click: Inspector · Click destro: scollega`}
                   </title>
                 </path>
-                {needsCheck && (
+                {(isEol || needsCheck) && (
                   <g
                     ref={(el) => {
                       if (el) checkBadgeElsRef.current.set(conn.id, el)
                       else checkBadgeElsRef.current.delete(conn.id)
                     }}
-                    className="mapper-check-badge"
+                    className={isEol ? 'mapper-eol-badge' : 'mapper-check-badge'}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation()
-                      setInspectState({ connId: conn.id, x: e.clientX, y: e.clientY })
+                      setSelectedEdgeId(conn.id)
+                      setSelectedNodeId(null)
                     }}
                   >
                     <rect x={-22} y={-10} width={44} height={20} rx={10} />
-                    <text x={0} y={3.5} textAnchor="middle">CHECK</text>
+                    <text x={0} y={3.5} textAnchor="middle">{isEol ? 'EOL' : 'CHECK'}</text>
                   </g>
                 )}
               </g>
@@ -806,21 +853,27 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         </div>
       )}
 
-      {inspectState && (() => {
-        const edge = connections.find((c) => c.id === inspectState.connId)
-        if (!edge) return null
-        return (
-          <WhInspectPopover
-            edge={edge}
-            x={inspectState.x}
-            y={inspectState.y}
-            now={now}
-            onApplyShowInfo={handleApplyShowInfo}
-            onDisconnect={removeConnection}
-            onClose={() => setInspectState(null)}
-          />
-        )
-      })()}
+      <ChainHud
+        nodes={nodes}
+        connections={connections}
+        characters={eve.characters}
+        activeMapId={activeMapId}
+        onFocusNode={focusNode}
+      />
+
+      <InspectorPanel
+        node={selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null}
+        edge={selectedEdgeId ? connections.find((c) => c.id === selectedEdgeId) ?? null : null}
+        nodes={nodes}
+        characters={eve.characters}
+        onUpdateEdge={handleUpdateEdge}
+        onApplyShowInfo={handleApplyShowInfo}
+        onDisconnectEdge={removeConnection}
+        onClose={() => {
+          setSelectedNodeId(null)
+          setSelectedEdgeId(null)
+        }}
+      />
     </main>
   )
 }

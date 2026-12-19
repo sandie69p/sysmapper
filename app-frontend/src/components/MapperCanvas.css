@@ -58,8 +58,14 @@
   stroke: #c06cf5;
 }
 
+.mapper-rope--reduced {
+  stroke: #f0a429;
+  stroke-width: 2.8;
+}
+
 .mapper-rope--critical {
   stroke: #e05252;
+  stroke-width: 3.6;
 }
 
 .mapper-rope--expired {
@@ -99,6 +105,36 @@
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.4px;
+}
+
+@keyframes eolBadgePulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.mapper-eol-badge {
+  pointer-events: all;
+  cursor: pointer;
+  animation: eolBadgePulse 1.6s ease-in-out infinite;
+}
+
+.mapper-eol-badge rect {
+  fill: #1c1226;
+  stroke: #c06cf5;
+  stroke-width: 1.3;
+}
+
+.mapper-eol-badge text {
+  fill: #e4b5ff;
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
 }
 
 .mapper-rope:hover {

@@ -1,0 +1,90 @@
+.chain-hud {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  background: rgba(20, 23, 31, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid #2a303c;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: #e5e7eb;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+}
+
+.chain-hud__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 11.5px;
+}
+
+.chain-hud__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.chain-hud__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.chain-hud__dot--live {
+  background: #3ecf5a;
+  box-shadow: 0 0 7px rgba(62, 207, 90, 0.75);
+}
+
+.chain-hud__dot--idle {
+  background: #6b7280;
+}
+
+.chain-hud__counts {
+  color: #9ca3af;
+  font-weight: 600;
+}
+
+.chain-hud__pilots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chain-hud__pilot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #14171f;
+  color: #e5e7eb;
+  border: 1px solid #2a303c;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.chain-hud__pilot:hover:not(:disabled) {
+  background: #1e2430;
+  border-color: #f0a429;
+}
+
+.chain-hud__pilot:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.chain-hud__pilot-sys {
+  color: #5ec2e6;
+  font-weight: 700;
+}
