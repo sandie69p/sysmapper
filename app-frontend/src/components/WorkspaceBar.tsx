@@ -8,6 +8,7 @@ import {
   type MapWorkspace,
 } from '../services/workspace'
 import type { EveCharacterSession } from '../types/eve'
+import { DarkDropdown, type DarkDropdownOption } from './DarkDropdown'
 import './WorkspaceBar.css'
 
 interface WorkspaceBarProps {
@@ -54,6 +55,25 @@ export function WorkspaceBar({
     }
     return byScope
   }, [maps])
+
+  const dropdownOptions = useMemo<DarkDropdownOption[]>(() => {
+    const opts: DarkDropdownOption[] = [
+      { value: 'default', label: 'Default (Globale)', group: 'Default' },
+    ]
+    for (const m of groupedMaps.PERSONAL) {
+      opts.push({ value: m.id, label: m.name, group: 'Personal' })
+    }
+    for (const m of groupedMaps.CORP) {
+      opts.push({ value: m.id, label: m.name, group: 'Corp' })
+    }
+    for (const m of groupedMaps.ALLIANCE) {
+      opts.push({ value: m.id, label: m.name, group: 'Alliance' })
+    }
+    for (const m of groupedMaps.CUSTOM) {
+      opts.push({ value: m.id, label: m.name, group: 'Custom' })
+    }
+    return opts
+  }, [groupedMaps])
 
   const openModal = () => {
     setError(null)
@@ -151,41 +171,12 @@ export function WorkspaceBar({
   return (
     <>
       <div className="eve-auth-pill" title="Mappa / Workspace attivo">
-        <select
-          className="eve-auth-select"
+        <DarkDropdown
+          ariaLabel="Seleziona mappa o workspace"
           value={activeMapId}
-          onChange={(e) => onSelectMap(e.target.value)}
-        >
-          <option value="default">Default (Globale)</option>
-          {groupedMaps.PERSONAL.length > 0 && (
-            <optgroup label="Personal">
-              {groupedMaps.PERSONAL.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </optgroup>
-          )}
-          {groupedMaps.CORP.length > 0 && (
-            <optgroup label="Corp">
-              {groupedMaps.CORP.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </optgroup>
-          )}
-          {groupedMaps.ALLIANCE.length > 0 && (
-            <optgroup label="Alliance">
-              {groupedMaps.ALLIANCE.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </optgroup>
-          )}
-          {groupedMaps.CUSTOM.length > 0 && (
-            <optgroup label="Custom">
-              {groupedMaps.CUSTOM.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </optgroup>
-          )}
-        </select>
+          options={dropdownOptions}
+          onChange={onSelectMap}
+        />
         {activeCharacter && (
           <button
             type="button"

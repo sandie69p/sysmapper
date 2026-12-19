@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { EveCharacterSession } from '../types/eve'
+import { DarkDropdown } from './DarkDropdown'
 import './EveAuthBar.css'
 
 interface EveAuthBarProps {
@@ -32,17 +33,15 @@ export function EveAuthBar({
             title={activeCharacter.online ? 'Online in EVE' : 'Offline'}
           />
           {characters.length > 1 ? (
-            <select
-              className="eve-auth-select"
-              value={activeCharacter.characterId}
-              onChange={(e) => onSelectCharacter(Number(e.target.value))}
-            >
-              {characters.map((c) => (
-                <option key={c.characterId} value={c.characterId}>
-                  {c.characterName}
-                </option>
-              ))}
-            </select>
+            <DarkDropdown
+              ariaLabel="Seleziona personaggio"
+              value={String(activeCharacter.characterId)}
+              options={characters.map((c) => ({
+                value: String(c.characterId),
+                label: c.characterName,
+              }))}
+              onChange={(val) => onSelectCharacter(Number(val))}
+            />
           ) : (
             <span className="eve-auth-name">{activeCharacter.characterName}</span>
           )}

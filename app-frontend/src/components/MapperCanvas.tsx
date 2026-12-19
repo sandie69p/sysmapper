@@ -13,7 +13,6 @@ import { canonicalEdgeId, type ConnectionType, type RopeConnection, type SystemN
 import { computePortsByNode } from '../utils/ports'
 import { applyWhShowInfo } from '../utils/whShowInfo'
 import { EveAuthBar } from './EveAuthBar'
-import { SystemBuilder } from './SystemBuilder'
 import { SystemNode } from './SystemNode'
 import { WhInspectPopover } from './WhInspectPopover'
 import { WorkspaceBar } from './WorkspaceBar'
@@ -103,6 +102,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const [isPanning, setIsPanning] = useState(false)
   const [linkingFromId, setLinkingFromId] = useState<string | null>(null)
   const [inspectState, setInspectState] = useState<{ connId: string; x: number; y: number } | null>(null)
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [dbHydrated, setDbHydrated] = useState(false)
 
@@ -119,6 +119,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     activeMapIdRef.current = activeMapId
     localStorage.setItem(ACTIVE_MAP_STORAGE_KEY, activeMapId)
   }, [activeMapId])
+
+  useEffect(() => {
+    if (!confirmClearOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmClearOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [confirmClearOpen])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000)
@@ -543,27 +552,11 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     setConnections((prev) => prev.map((c) => (c.id === edgeId ? applyWhShowInfo(c, rawText, ts) : c)))
   }, [])
 
-  const addNode = useCallback((partial: Omit<SystemNodeData, 'id' | 'x' | 'y'>) => {
-    dirtyRef.current = true
-    setNodes((prev) => {
-      const idx = prev.length
-      const center = screenToWorld(window.innerWidth * 0.5, window.innerHeight * 0.5)
-      return [
-        ...prev,
-        {
-          ...partial,
-          id: `custom-${Date.now()}`,
-          x: center.x - 142 + ((idx % 5) - 2) * 30,
-          y: center.y - 38 + ((idx % 4) - 1.5) * 32,
-        },
-      ]
-    })
-  }, [screenToWorld])
-
   const clearMap = useCallback(() => {
     dirtyRef.current = false
     setNodes([])
     setConnections([])
+    setConfirmClearOpen(false)
     localStorage.removeItem(getMapStorageKey(activeMapIdRef.current))
     fetch(`/api/map?mapId=${encodeURIComponent(activeMapIdRef.current)}`, { method: 'DELETE' }).catch(() => {})
   }, [])
@@ -641,11 +634,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         />
       </EveAuthBar>
       {nodes.length > 0 && (
-        <button type="button" className="mapper-clear-btn" onClick={clearMap} title="Svuota la mappa">
+        <button
+          type="button"
+          className="mapper-clear-btn"
+          onClick={() => setConfirmClearOpen(true)}
+          title="Svuota la mappa"
+        >
           Clear
         </button>
       )}
-      <SystemBuilder onAdd={addNode} />
 
       <div
         className="mapper-viewport"
@@ -756,6 +753,37 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           Fit
         </button>
       </div>
+
+      {confirmClearOpen && (
+        <div
+          className="mapper-confirm-backdrop"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setConfirmClearOpen(false)}
+        >
+          <div className="mapper-confirm-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="mapper-confirm-title">Svuotare la mappa corrente?</h3>
+            <p className="mapper-confirm-desc">
+              Tutti i sistemi e i collegamenti di questa mappa verranno rimossi definitivamente.
+            </p>
+            <div className="mapper-confirm-actions">
+              <button
+                type="button"
+                className="mapper-confirm-cancel"
+                onClick={() => setConfirmClearOpen(false)}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className="mapper-confirm-danger"
+                onClick={clearMap}
+              >
+                Svuota Mappa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {inspectState && (() => {
         const edge = connections.find((c) => c.id === inspectState.connId)

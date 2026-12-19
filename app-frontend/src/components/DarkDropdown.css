@@ -1,0 +1,110 @@
+.dark-dropdown {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.dark-dropdown__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  background: transparent;
+  color: #f3f4f6;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.dark-dropdown__trigger:hover .dark-dropdown__chevron {
+  color: #f0a429;
+}
+
+.dark-dropdown__label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+.dark-dropdown__chevron {
+  color: #9ca3af;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.dark-dropdown__chevron--open {
+  transform: rotate(180deg);
+  color: #f0a429;
+}
+
+.dark-dropdown__menu {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: -11px;
+  z-index: 50;
+  min-width: 196px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: #14171f;
+  border: 1px solid #2a303c;
+  border-radius: 7px;
+  padding: 5px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+}
+
+.dark-dropdown__group + .dark-dropdown__group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid #232834;
+}
+
+.dark-dropdown__group-label {
+  padding: 5px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #8b95a7;
+  user-select: none;
+}
+
+.dark-dropdown__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: transparent;
+  color: #e5e7eb;
+  border: none;
+  border-radius: 5px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.dark-dropdown__item:hover {
+  background: #1e2430;
+  color: #ffffff;
+}
+
+.dark-dropdown__item--selected {
+  background: #1e2430;
+  color: #f0a429;
+  font-weight: 600;
+}
+
+.dark-dropdown__check {
+  color: #f0a429;
+  font-size: 11px;
+  flex-shrink: 0;
+}
