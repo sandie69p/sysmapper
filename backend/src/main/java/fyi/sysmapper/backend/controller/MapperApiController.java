@@ -53,6 +53,7 @@ public class MapperApiController {
 
     @GetMapping("/map")
     public Map<String, Object> getMap(@RequestParam(value = "mapId", required = false) String mapId) {
+        esiPollingService.recordFrontendActivity();
         String resolvedMapId = resolveMapId(mapId);
         List<Map<String, Object>> nodes = nodeRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toNodeDto).toList();
         List<Map<String, Object>> connections = connectionRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toEdgeDto).toList();
@@ -160,7 +161,14 @@ public class MapperApiController {
 
     @GetMapping("/tracker/characters")
     public List<CharacterSessionEntity> listCharacters() {
+        esiPollingService.recordFrontendActivity();
         return sessionRepo.findByActiveTrue();
+    }
+
+    @PostMapping("/tracker/sync-now")
+    public Map<String, Object> syncNow() {
+        esiPollingService.syncNow();
+        return Map.of("ok", true);
     }
 
     @PostMapping("/tracker/characters")

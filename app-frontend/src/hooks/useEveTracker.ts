@@ -106,12 +106,19 @@ export function useEveTracker() {
     fetch(`/api/tracker/characters/${characterId}`, { method: 'DELETE' }).catch(() => {})
   }, [])
 
+  const selectCharacter = useCallback((id: number | null) => {
+    setActiveId(id)
+    if (id !== null) {
+      fetch('/api/tracker/sync-now', { method: 'POST' }).catch(() => {})
+    }
+  }, [])
+
   const activeCharacter = characters.find((c) => c.characterId === activeId) ?? characters[0] ?? null
 
   return {
     characters,
     activeCharacter,
-    setActiveId,
+    setActiveId: selectCharacter,
     connecting,
     error,
     connect,

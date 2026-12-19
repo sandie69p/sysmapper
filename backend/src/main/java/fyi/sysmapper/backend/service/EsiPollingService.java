@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 @RequiredArgsConstructor
@@ -35,7 +36,9 @@ public class EsiPollingService {
     private static final String ESI_BASE = "https://esi.evetech.net/latest";
     private static final String SSO_TOKEN_URL = "https://login.eveonline.com/v2/oauth/token";
     private static final long HOUR_MS = 3_600_000L;
-    private static final long OFFLINE_POLL_INTERVAL_MS = 60_000L;
+    private static final long OFFLINE_POLL_INTERVAL_MS = 15_000L;
+    private static final long ACTIVE_FRONTEND_OFFLINE_POLL_MS = 5_000L;
+    private static final long FRONTEND_ACTIVE_WINDOW_MS = 20_000L;
 
     private final CharacterSessionRepository sessionRepo;
     private final SystemNodeRepository nodeRepo;
@@ -47,6 +50,18 @@ public class EsiPollingService {
 
     private final RestClient restClient = RestClient.create();
     private final Map<Long, Instant> lastPollByCharacter = new ConcurrentHashMap<>();
+    private final AtomicReference<Instant> lastFrontendActivity = new AtomicReference<>(Instant.EPOCH);
+
+    public void recordFrontendActivity() {
+        lastFrontendActivity.set(Instant.now());
+    }
+
+    @Transactional
+    public void syncNow() {
+        recordFrontendActivity();
+        lastPollByCharacter.clear();
+        pollActiveCharacters();
+    }
 
     @Scheduled(fixedDelayString = "${app.polling.interval-ms:5000}")
     @Transactional
@@ -64,9 +79,12 @@ public class EsiPollingService {
     private void pollCharacter(CharacterSessionEntity session) {
         Long characterId = session.getCharacterId();
         Instant now = Instant.now();
-        if (!session.isOnline()) {
+        boolean wasOffline = !session.isOnline();
+        if (wasOffline) {
             Instant lastPoll = lastPollByCharacter.get(characterId);
-            if (lastPoll != null && Duration.between(lastPoll, now).toMillis() < OFFLINE_POLL_INTERVAL_MS) {
+            boolean frontendActive = Duration.between(lastFrontendActivity.get(), now).toMillis() < FRONTEND_ACTIVE_WINDOW_MS;
+            long backoffMs = frontendActive ? ACTIVE_FRONTEND_OFFLINE_POLL_MS : OFFLINE_POLL_INTERVAL_MS;
+            if (lastPoll != null && Duration.between(lastPoll, now).toMillis() < backoffMs) {
                 return;
             }
         }
@@ -85,6 +103,10 @@ public class EsiPollingService {
         if (!isOnline) {
             sessionRepo.save(session);
             return;
+        }
+
+        if (wasOffline) {
+            lastPollByCharacter.remove(characterId);
         }
 
         JsonNode locNode = getEsiWithAuthRetry(session, "/characters/{id}/location/");
