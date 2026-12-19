@@ -137,11 +137,11 @@ public class MapPermissionService {
     }
 
     private boolean isPrimaryForScope(MapWorkspaceEntity map) {
-        if (map.isPrimaryForScope()) return true;
+        if (Boolean.TRUE.equals(map.getPrimaryForScope())) return true;
         if (map.getScopeType() == null || map.getScopeId() == null) return false;
         List<MapWorkspaceEntity> siblingMaps = mapRepo.findByScopeTypeAndScopeId(map.getScopeType(), map.getScopeId());
         if (siblingMaps.isEmpty()) return false;
-        if (siblingMaps.stream().anyMatch(MapWorkspaceEntity::isPrimaryForScope)) {
+        if (siblingMaps.stream().anyMatch(m -> Boolean.TRUE.equals(m.getPrimaryForScope()))) {
             return false;
         }
         MapWorkspaceEntity oldest = siblingMaps.stream()

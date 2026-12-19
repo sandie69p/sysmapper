@@ -241,7 +241,7 @@ public class WorkspaceController {
         }
 
         String groupId = UUID.randomUUID().toString();
-        CustomGroupEntity group = groupRepo.save(CustomGroupEntity.builder()
+        CustomGroupEntity group = groupRepo.saveAndFlush(CustomGroupEntity.builder()
                 .id(groupId)
                 .name(name)
                 .ownerCharacterId(ownerCharacterId)
@@ -249,7 +249,7 @@ public class WorkspaceController {
                 .createdAt(System.currentTimeMillis())
                 .build());
 
-        memberRepo.save(CustomGroupMemberEntity.builder()
+        memberRepo.saveAndFlush(CustomGroupMemberEntity.builder()
                 .groupId(groupId)
                 .characterId(ownerCharacterId)
                 .role("OWNER")
@@ -423,10 +423,13 @@ public class WorkspaceController {
     }
 
     private void ensureGroupHasInitialMap(CustomGroupEntity group) {
+        if (group.getId() == null || group.getId().isBlank()) {
+            return;
+        }
         if (!mapRepo.findByScopeTypeAndScopeId(MapScopeType.CUSTOM, group.getId()).isEmpty()) {
             return;
         }
-        mapRepo.save(MapWorkspaceEntity.builder()
+        mapRepo.saveAndFlush(MapWorkspaceEntity.builder()
                 .id(UUID.randomUUID().toString())
                 .name(group.getName())
                 .ownerCharacterId(group.getOwnerCharacterId())

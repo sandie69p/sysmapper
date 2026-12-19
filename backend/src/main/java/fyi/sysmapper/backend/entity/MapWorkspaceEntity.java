@@ -1,5 +1,6 @@
 package fyi.sysmapper.backend.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -27,6 +28,10 @@ public class MapWorkspaceEntity {
     private MapScopeType scopeType;
 
     private String scopeId;
-    private boolean primaryForScope;
+
+    @Column(columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean primaryForScope = false;
+
     private Long createdAt;
 }
