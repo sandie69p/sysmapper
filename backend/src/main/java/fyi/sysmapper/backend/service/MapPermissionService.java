@@ -64,6 +64,14 @@ public class MapPermissionService {
         return canManagePermissions(map, characterId);
     }
 
+    public boolean canDeleteMap(String mapId, Long characterId) {
+        String resolvedMapId = resolveMapId(mapId);
+        if ("default".equals(resolvedMapId)) {
+            return false;
+        }
+        return canManagePermissions(resolvedMapId, characterId);
+    }
+
     private boolean canManagePermissions(MapWorkspaceEntity map, Long characterId) {
         if (characterId.equals(map.getOwnerCharacterId())) {
             return true;

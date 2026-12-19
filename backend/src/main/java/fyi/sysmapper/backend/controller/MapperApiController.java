@@ -55,6 +55,9 @@ public class MapperApiController {
     public Map<String, Object> getMap(@RequestParam(value = "mapId", required = false) String mapId) {
         esiPollingService.recordFrontendActivity();
         String resolvedMapId = resolveMapId(mapId);
+        if (nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
+            esiPollingService.seedEmptyMapFromAuthorizedPilots(resolvedMapId);
+        }
         List<Map<String, Object>> nodes = nodeRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toNodeDto).toList();
         List<Map<String, Object>> connections = connectionRepo.findByMapIdScoped(resolvedMapId).stream().map(this::toEdgeDto).toList();
         return Map.of("mapId", resolvedMapId, "nodes", nodes, "connections", connections);

@@ -3,6 +3,7 @@ import {
   addMapCleaner,
   createCustomGroup,
   createMapWorkspace,
+  deleteMapWorkspace,
   joinCustomGroup,
   removeMapCleaner,
   type CustomGroup,
@@ -47,6 +48,7 @@ export function WorkspaceBar({
   const [cleanerInput, setCleanerInput] = useState('')
   const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,22 +68,45 @@ export function WorkspaceBar({
 
   const dropdownOptions = useMemo<DarkDropdownOption[]>(() => {
     const opts: DarkDropdownOption[] = [
-      { value: 'default', label: 'Default (Globale)', group: 'Default' },
+      { value: 'default', label: 'Default (Globale)', group: 'DEFAULT' },
     ]
     for (const m of groupedMaps.PERSONAL) {
-      opts.push({ value: m.id, label: m.name, group: 'Personal' })
+      opts.push({ value: m.id, label: m.name, group: 'PERSONAL' })
     }
     for (const m of groupedMaps.CORP) {
-      opts.push({ value: m.id, label: m.name, group: 'Corp' })
+      opts.push({ value: m.id, label: m.name, group: 'CORP' })
     }
     for (const m of groupedMaps.ALLIANCE) {
-      opts.push({ value: m.id, label: m.name, group: 'Alliance' })
+      opts.push({ value: m.id, label: m.name, group: 'ALLEANZA' })
     }
     for (const m of groupedMaps.CUSTOM) {
-      opts.push({ value: m.id, label: m.name, group: 'Custom' })
+      const label = m.groupName && m.groupName !== m.name ? `${m.name} (${m.groupName})` : m.name
+      opts.push({ value: m.id, label, group: 'GRUPPI' })
     }
     return opts
   }, [groupedMaps])
+
+  const activeMap = useMemo(() => maps.find((m) => m.id === activeMapId) ?? null, [maps, activeMapId])
+  const canDeleteActiveMap =
+    Boolean(activeCharacter) &&
+    activeMapId !== 'default' &&
+    Boolean(activeMap?.canDelete || mapPermissions.canDelete)
+
+  const handleDeleteMap = async () => {
+    if (!activeCharacter || !canDeleteActiveMap) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await deleteMapWorkspace(activeMapId, activeCharacter.characterId)
+      setConfirmDeleteOpen(false)
+      await onRefreshWorkspaces()
+      onSelectMap('default')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore eliminazione mappa')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   const openModal = () => {
     setError(null)
@@ -231,7 +256,66 @@ export function WorkspaceBar({
             +
           </button>
         )}
+        {canDeleteActiveMap && (
+          <button
+            type="button"
+            className="eve-auth-disconnect"
+            onClick={() => {
+              setError(null)
+              setConfirmDeleteOpen(true)
+            }}
+            title="Elimina mappa corrente"
+            aria-label="Elimina mappa corrente"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M6 6l1 14h10l1-14" />
+            </svg>
+          </button>
+        )}
       </div>
+
+      {confirmDeleteOpen && activeCharacter && (
+        <div
+          className="workspace-modal-backdrop"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setConfirmDeleteOpen(false)}
+        >
+          <div className="workspace-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="workspace-modal__header">
+              <span className="workspace-modal__title">Elimina mappa</span>
+              <button type="button" className="workspace-modal__close" onClick={() => setConfirmDeleteOpen(false)}>
+                ×
+              </button>
+            </div>
+            <p style={{ margin: '0 0 14px', fontSize: 12.5, color: '#9ca3af', lineHeight: 1.5 }}>
+              Vuoi eliminare definitivamente <strong style={{ color: '#f3f4f6' }}>{activeMap?.name ?? activeMapId}</strong> e
+              tutti i suoi sistemi e collegamenti?
+            </p>
+            {error && <div className="workspace-modal__error" style={{ marginBottom: 10 }}>{error}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="workspace-modal__copy-btn"
+                onClick={() => setConfirmDeleteOpen(false)}
+                disabled={submitting}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                className="workspace-modal__submit"
+                style={{ background: '#dc2626', color: '#ffffff', marginTop: 0 }}
+                onClick={() => void handleDeleteMap()}
+                disabled={submitting}
+              >
+                {submitting ? 'Eliminazione...' : 'Elimina Mappa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {modalOpen && activeCharacter && (
         <div

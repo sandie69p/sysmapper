@@ -12,6 +12,9 @@ import fyi.sysmapper.backend.repository.CustomGroupMemberRepository;
 import fyi.sysmapper.backend.repository.CustomGroupRepository;
 import fyi.sysmapper.backend.repository.MapCleanerRepository;
 import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
+import fyi.sysmapper.backend.repository.SystemConnectionRepository;
+import fyi.sysmapper.backend.repository.SystemNodeRepository;
+import fyi.sysmapper.backend.service.EsiPollingService;
 import fyi.sysmapper.backend.service.MapPermissionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -48,10 +51,13 @@ public class WorkspaceController {
     private final CustomGroupMemberRepository memberRepo;
     private final CharacterSessionRepository sessionRepo;
     private final MapCleanerRepository cleanerRepo;
+    private final SystemNodeRepository nodeRepo;
+    private final SystemConnectionRepository connectionRepo;
     private final MapPermissionService permissionService;
+    private final EsiPollingService esiPollingService;
 
     @GetMapping("/maps")
-    public List<MapWorkspaceEntity> listAccessibleMaps(@RequestParam("characterId") Long characterId) {
+    public List<Map<String, Object>> listAccessibleMaps(@RequestParam("characterId") Long characterId) {
         Map<String, MapWorkspaceEntity> result = new LinkedHashMap<>();
 
         mapRepo.findById("default").ifPresent(m -> result.put(m.getId(), m));
@@ -82,17 +88,23 @@ public class WorkspaceController {
         List<String> groupIds = memberRepo.findByCharacterId(characterId).stream()
                 .map(CustomGroupMemberEntity::getGroupId)
                 .toList();
+        Map<String, String> groupNamesById = new LinkedHashMap<>();
         if (!groupIds.isEmpty()) {
+            for (CustomGroupEntity g : groupRepo.findByIdIn(groupIds)) {
+                groupNamesById.put(g.getId(), g.getName());
+            }
             for (MapWorkspaceEntity m : mapRepo.findByScopeTypeAndScopeIdIn(MapScopeType.CUSTOM, groupIds)) {
                 result.put(m.getId(), m);
             }
         }
 
-        return List.copyOf(result.values());
+        return result.values().stream()
+                .map(m -> toMapDto(m, characterId, groupNamesById))
+                .toList();
     }
 
     @PostMapping("/maps")
-    public MapWorkspaceEntity createMap(@RequestBody Map<String, Object> payload) {
+    public Map<String, Object> createMap(@RequestBody Map<String, Object> payload) {
         String name = payload.get("name") != null ? String.valueOf(payload.get("name")).trim() : "";
         if (name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Map name is required");
@@ -115,15 +127,44 @@ public class WorkspaceController {
                 ? String.valueOf(payload.get("scopeId")).trim()
                 : String.valueOf(ownerCharacterId);
 
-        MapWorkspaceEntity entity = MapWorkspaceEntity.builder()
+        MapWorkspaceEntity saved = mapRepo.save(MapWorkspaceEntity.builder()
                 .id(UUID.randomUUID().toString())
                 .name(name)
                 .ownerCharacterId(ownerCharacterId)
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .createdAt(System.currentTimeMillis())
-                .build();
-        return mapRepo.save(entity);
+                .build());
+
+        esiPollingService.seedEmptyMapFromAuthorizedPilots(saved.getId());
+
+        Map<String, String> groupNames = new LinkedHashMap<>();
+        if (scopeType == MapScopeType.CUSTOM) {
+            groupRepo.findById(scopeId).ifPresent(g -> groupNames.put(g.getId(), g.getName()));
+        }
+        return toMapDto(saved, ownerCharacterId, groupNames);
+    }
+
+    @DeleteMapping("/maps/{mapId}")
+    @Transactional
+    public void deleteMap(
+            @PathVariable String mapId,
+            @RequestParam(value = "characterId", required = false) Long characterId) {
+        if ("default".equalsIgnoreCase(mapId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot delete default map");
+        }
+        if (!permissionService.canDeleteMap(mapId, characterId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to delete this map");
+        }
+
+        for (CharacterSessionEntity s : sessionRepo.findByActiveMapId(mapId)) {
+            s.setActiveMapId("default");
+            sessionRepo.save(s);
+        }
+        connectionRepo.deleteByMapIdScoped(mapId);
+        nodeRepo.deleteByMapIdScoped(mapId);
+        cleanerRepo.deleteByMapId(mapId);
+        mapRepo.deleteById(mapId);
     }
 
     @PostMapping("/groups")
@@ -153,6 +194,7 @@ public class WorkspaceController {
                 .role("OWNER")
                 .build());
 
+        ensureGroupHasInitialMap(group);
         return group;
     }
 
@@ -178,7 +220,42 @@ public class WorkspaceController {
                     .role("MEMBER")
                     .build());
         }
+        ensureGroupHasInitialMap(group);
         return group;
+    }
+
+    private void ensureGroupHasInitialMap(CustomGroupEntity group) {
+        if (!mapRepo.findByScopeTypeAndScopeId(MapScopeType.CUSTOM, group.getId()).isEmpty()) {
+            return;
+        }
+        MapWorkspaceEntity created = mapRepo.save(MapWorkspaceEntity.builder()
+                .id(UUID.randomUUID().toString())
+                .name(group.getName())
+                .ownerCharacterId(group.getOwnerCharacterId())
+                .scopeType(MapScopeType.CUSTOM)
+                .scopeId(group.getId())
+                .createdAt(System.currentTimeMillis())
+                .build());
+        esiPollingService.seedEmptyMapFromAuthorizedPilots(created.getId());
+    }
+
+    private Map<String, Object> toMapDto(
+            MapWorkspaceEntity m,
+            Long characterId,
+            Map<String, String> groupNamesById) {
+        var dto = new LinkedHashMap<String, Object>();
+        dto.put("id", m.getId());
+        dto.put("name", m.getName());
+        dto.put("ownerCharacterId", m.getOwnerCharacterId());
+        dto.put("scopeType", m.getScopeType() != null ? m.getScopeType().name() : "PERSONAL");
+        dto.put("scopeId", m.getScopeId());
+        dto.put("createdAt", m.getCreatedAt());
+        if (m.getScopeType() == MapScopeType.CUSTOM && m.getScopeId() != null) {
+            String groupName = groupNamesById.get(m.getScopeId());
+            if (groupName != null) dto.put("groupName", groupName);
+        }
+        dto.put("canDelete", permissionService.canDeleteMap(m.getId(), characterId));
+        return dto;
     }
 
     @GetMapping("/groups")
@@ -196,10 +273,12 @@ public class WorkspaceController {
             @RequestParam(value = "characterId", required = false) Long characterId) {
         boolean canClear = permissionService.canClearMap(mapId, characterId);
         boolean canManage = permissionService.canManagePermissions(mapId, characterId);
+        boolean canDelete = permissionService.canDeleteMap(mapId, characterId);
         List<MapCleanerEntity> cleaners = cleanerRepo.findByMapId(mapId);
         return Map.of(
                 "canClear", canClear,
                 "canManagePermissions", canManage,
+                "canDelete", canDelete,
                 "cleaners", cleaners
         );
     }

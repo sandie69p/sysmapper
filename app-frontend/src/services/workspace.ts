@@ -6,6 +6,8 @@ export interface MapWorkspace {
   ownerCharacterId: number
   scopeType: MapScopeType
   scopeId: string
+  groupName?: string
+  canDelete?: boolean
   createdAt?: number
 }
 
@@ -27,6 +29,7 @@ export interface MapCleaner {
 export interface MapPermissions {
   canClear: boolean
   canManagePermissions: boolean
+  canDelete?: boolean
   cleaners: MapCleaner[]
 }
 
@@ -137,5 +140,16 @@ export async function removeMapCleaner(
   )
   if (!res.ok) {
     throw new Error(`Errore rimozione permesso (${res.status})`)
+  }
+}
+
+export async function deleteMapWorkspace(mapId: string, characterId: number): Promise<void> {
+  const res = await fetch(
+    `/api/maps/${encodeURIComponent(mapId)}?characterId=${encodeURIComponent(characterId)}`,
+    { method: 'DELETE' },
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Errore eliminazione mappa (${res.status})`)
   }
 }

@@ -10,4 +10,5 @@ public interface MapCleanerRepository extends JpaRepository<MapCleanerEntity, Ma
     List<MapCleanerEntity> findByMapId(String mapId);
     boolean existsByMapIdAndCharacterId(String mapId, Long characterId);
     void deleteByMapIdAndCharacterId(String mapId, Long characterId);
+    void deleteByMapId(String mapId);
 }

@@ -3,10 +3,15 @@ package fyi.sysmapper.backend.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fyi.sysmapper.backend.entity.CharacterSessionEntity;
+import fyi.sysmapper.backend.entity.CustomGroupMemberEntity;
+import fyi.sysmapper.backend.entity.MapScopeType;
+import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
 import fyi.sysmapper.backend.entity.SystemCatalogEntity;
 import fyi.sysmapper.backend.entity.SystemConnectionEntity;
 import fyi.sysmapper.backend.entity.SystemNodeEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
+import fyi.sysmapper.backend.repository.CustomGroupMemberRepository;
+import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import jakarta.annotation.PreDestroy;
@@ -58,6 +63,8 @@ public class EsiPollingService {
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
     private final SystemCatalogService catalogService;
+    private final MapWorkspaceRepository mapRepo;
+    private final CustomGroupMemberRepository memberRepo;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
@@ -246,17 +253,85 @@ public class EsiPollingService {
 
                     if (outcome.online() && outcome.newSystemId() != null) {
                         long newSystemId = outcome.newSystemId();
-                        if (session.getCurrentSystemId() == null || session.getCurrentSystemId() != newSystemId) {
+                        String mapId = resolveMapId(session.getActiveMapId());
+                        boolean systemChanged = session.getCurrentSystemId() == null || session.getCurrentSystemId() != newSystemId;
+                        if (systemChanged) {
                             Long prevSystemId = session.getCurrentSystemId();
                             session.setPreviousSystemId(prevSystemId);
                             session.setCurrentSystemId(newSystemId);
-                            handleSystemTransition(prevSystemId, newSystemId, resolveMapId(session.getActiveMapId()));
+                            handleSystemTransition(prevSystemId, newSystemId, mapId);
+                        } else if (nodeRepo.findByMapIdScoped(mapId).isEmpty()) {
+                            handleSystemTransition(null, newSystemId, mapId);
                         }
                     }
 
                     sessionRepo.save(session);
                 }
             });
+        }
+    }
+
+    public void seedEmptyMapFromAuthorizedPilots(String mapId) {
+        String resolvedMapId = resolveMapId(mapId);
+        synchronized (dbLock) {
+            transactionTemplate.executeWithoutResult(status -> {
+                if (!nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
+                    return;
+                }
+
+                List<CharacterSessionEntity> candidates = findAuthorizedSessionsForMap(resolvedMapId);
+                CharacterSessionEntity best = candidates.stream()
+                        .filter(s -> s.getCurrentSystemId() != null)
+                        .sorted((a, b) -> Boolean.compare(b.isOnline(), a.isOnline()))
+                        .findFirst()
+                        .orElse(null);
+
+                if (best != null && best.getCurrentSystemId() != null) {
+                    SystemNodeEntity seeded = createNodeFromCatalogOrEsi(best.getCurrentSystemId(), null, resolvedMapId);
+                    if (!best.isOnline() && seeded.isCurrentLocation()) {
+                        seeded.setCurrentLocation(false);
+                        nodeRepo.save(seeded);
+                    }
+                }
+            });
+        }
+    }
+
+    private List<CharacterSessionEntity> findAuthorizedSessionsForMap(String mapId) {
+        if ("default".equals(mapId)) {
+            return sessionRepo.findByActiveTrue();
+        }
+        MapWorkspaceEntity map = mapRepo.findById(mapId).orElse(null);
+        if (map == null) {
+            return List.of();
+        }
+        MapScopeType scope = map.getScopeType();
+        if (scope == MapScopeType.CORP) {
+            Long corpId = parseLong(map.getScopeId());
+            return corpId != null ? sessionRepo.findByCorporationId(corpId) : List.of();
+        }
+        if (scope == MapScopeType.ALLIANCE) {
+            Long allianceId = parseLong(map.getScopeId());
+            return allianceId != null ? sessionRepo.findByAllianceId(allianceId) : List.of();
+        }
+        if (scope == MapScopeType.CUSTOM && map.getScopeId() != null) {
+            List<Long> memberIds = memberRepo.findByGroupId(map.getScopeId()).stream()
+                    .map(CustomGroupMemberEntity::getCharacterId)
+                    .toList();
+            return memberIds.isEmpty() ? List.of() : sessionRepo.findByCharacterIdIn(memberIds);
+        }
+        if (map.getOwnerCharacterId() != null) {
+            return sessionRepo.findById(map.getOwnerCharacterId()).map(List::of).orElse(List.of());
+        }
+        return List.of();
+    }
+
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
         }
     }
 
