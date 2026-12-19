@@ -26,6 +26,15 @@ export function EveAuthBar({
 }: EveAuthBarProps) {
   return (
     <div className="eve-auth-bar">
+      <div className="eve-auth-brand" title="SysMapper">
+        <img
+          src="/icon-96x96.png"
+          alt="SysMapper"
+          width={22}
+          height={22}
+          style={{ display: 'block', borderRadius: 4 }}
+        />
+      </div>
       {activeCharacter ? (
         <div className="eve-auth-pill">
           <span

@@ -50,6 +50,13 @@ export function App() {
     <>
       <header className="topbar">
         <a className="topbar__brand" href="https://dev.sysmapper.fyi">
+          <img
+            src="/icon-96x96.png"
+            alt="SysMapper"
+            width={24}
+            height={24}
+            style={{ display: 'block', borderRadius: 5 }}
+          />
           <span>SysMapper</span>
           <span className="topbar__badge">Dev</span>
         </a>

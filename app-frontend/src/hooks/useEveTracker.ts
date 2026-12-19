@@ -24,26 +24,9 @@ export function useEveTracker() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(characters))
   }, [characters])
 
-  const syncCharactersFromBackend = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await fetch('/api/tracker/characters', { signal })
-      if (!res.ok) return
-      const serverChars = (await res.json()) as EveCharacterSession[]
-      setCharacters(serverChars)
-      setActiveId((curr) => {
-        if (curr && serverChars.some((c) => c.characterId === curr)) return curr
-        return serverChars[0]?.characterId ?? null
-      })
-    } catch {
-      // ignore transient network errors
-    }
-  }, [])
-
   useEffect(() => {
     if (!hasPendingEveCallback()) return
     let cancelled = false
-    setConnecting(true)
-    setError(null)
 
     completeEveSsoCallback()
       .then(async (session) => {
@@ -75,16 +58,29 @@ export function useEveTracker() {
 
   useEffect(() => {
     const controller = new AbortController()
-    void syncCharactersFromBackend(controller.signal)
-    const timer = window.setInterval(() => {
-      void syncCharactersFromBackend(controller.signal)
-    }, CHARACTER_POLL_MS)
+    const run = async () => {
+      try {
+        const res = await fetch('/api/tracker/characters', { signal: controller.signal })
+        if (!res.ok) return
+        const serverChars = (await res.json()) as EveCharacterSession[]
+        setCharacters(serverChars)
+        setActiveId((curr) => {
+          if (curr && serverChars.some((c) => c.characterId === curr)) return curr
+          return serverChars[0]?.characterId ?? null
+        })
+      } catch {
+        // ignore transient network errors
+      }
+    }
+    const initialTimer = window.setTimeout(() => void run(), 0)
+    const timer = window.setInterval(() => void run(), CHARACTER_POLL_MS)
 
     return () => {
       controller.abort()
+      window.clearTimeout(initialTimer)
       window.clearInterval(timer)
     }
-  }, [syncCharactersFromBackend])
+  }, [])
 
   const connect = useCallback(async () => {
     setError(null)

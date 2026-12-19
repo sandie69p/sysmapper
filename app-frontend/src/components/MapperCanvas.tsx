@@ -117,9 +117,9 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [confirmClearOpen, setConfirmClearOpen] = useState(false)
-  const [emptyCurrentSystem, setEmptyCurrentSystem] = useState<ResolvedSystem | null>(null)
+  const [resolvedEmptySystem, setResolvedEmptySystem] = useState<ResolvedSystem | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const [dbHydrated, setDbHydrated] = useState(false)
+  const [hydratedMapKey, setHydratedMapKey] = useState<string | null>(null)
 
   const eve = useEveTracker()
   const activeCharacterId = eve.activeCharacter?.characterId ?? null
@@ -127,6 +127,8 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const activeCharacterOnline = Boolean(eve.activeCharacter?.online)
   const activeCharacterSystemId = eve.activeCharacter?.currentSystemId ?? null
   const activeCharacterConnectedMapId = eve.activeCharacter?.connectedMapId ?? null
+  const currentMapKey = `${activeMapId}:${activeCharacterId ?? ''}`
+  const dbHydrated = hydratedMapKey === currentMapKey
 
   const canvasRef = useRef<HTMLElement | null>(null)
   const nodesRef = useRef(nodes)
@@ -239,9 +241,6 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   useEffect(() => {
     let cancelled = false
     dirtyRef.current = false
-    setDbHydrated(false)
-    setSelectedNodeId(null)
-    setSelectedEdgeId(null)
     ropesRef.current.clear()
 
     const mapParam = encodeURIComponent(activeMapId)
@@ -256,12 +255,12 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setDbHydrated(true)
+        if (!cancelled) setHydratedMapKey(currentMapKey)
       })
     return () => {
       cancelled = true
     }
-  }, [activeMapId, activeCharacterId])
+  }, [activeMapId, activeCharacterId, currentMapKey])
 
   // Persist to localStorage & backend (debounced, only on local edits)
   useEffect(() => {
@@ -357,38 +356,33 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     setConnections((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, newEdge]))
   }, [])
 
+  const canShowEmptyQuickAdd =
+    dbHydrated &&
+    nodes.length === 0 &&
+    activeCharacterOnline &&
+    Boolean(activeCharacterSystemId) &&
+    activeCharacterConnectedMapId === activeMapId &&
+    mapPermissions.canMap
+
   useEffect(() => {
-    if (
-      !dbHydrated ||
-      nodes.length > 0 ||
-      !activeCharacterOnline ||
-      !activeCharacterSystemId ||
-      activeCharacterConnectedMapId !== activeMapId ||
-      !mapPermissions.canMap
-    ) {
-      setEmptyCurrentSystem(null)
-      return
-    }
+    if (!canShowEmptyQuickAdd || !activeCharacterSystemId) return
     let cancelled = false
     void resolveSystemById(activeCharacterSystemId)
       .then((res) => {
-        if (!cancelled) setEmptyCurrentSystem(res)
+        if (!cancelled) setResolvedEmptySystem(res)
       })
       .catch(() => {
-        if (!cancelled) setEmptyCurrentSystem(null)
+        if (!cancelled) setResolvedEmptySystem(null)
       })
     return () => {
       cancelled = true
     }
-  }, [
-    dbHydrated,
-    nodes.length,
-    activeCharacterOnline,
-    activeCharacterSystemId,
-    activeCharacterConnectedMapId,
-    activeMapId,
-    mapPermissions.canMap,
-  ])
+  }, [canShowEmptyQuickAdd, activeCharacterSystemId])
+
+  const emptyCurrentSystem =
+    canShowEmptyQuickAdd && resolvedEmptySystem?.solarSystemId === activeCharacterSystemId
+      ? resolvedEmptySystem
+      : null
 
   const handleAddCurrentSystem = useCallback(() => {
     if (!emptyCurrentSystem || !mapPermissions.canMap) return
@@ -437,7 +431,10 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   }, [activeCharacterId])
 
   useEffect(() => {
-    void refreshWorkspaces()
+    const timer = window.setTimeout(() => {
+      void refreshWorkspaces()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [refreshWorkspaces])
 
   const refreshPermissions = useCallback(async () => {
@@ -446,7 +443,10 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   }, [activeMapId, activeCharacterId])
 
   useEffect(() => {
-    void refreshPermissions()
+    const timer = window.setTimeout(() => {
+      void refreshPermissions()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [refreshPermissions])
 
   useEffect(() => {
@@ -457,6 +457,8 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
 
   const handleSelectMap = useCallback(
     (nextMapId: string) => {
+      setSelectedNodeId(null)
+      setSelectedEdgeId(null)
       setActiveMapId(nextMapId)
       if (activeCharacterId) {
         void setCharacterActiveMap(activeCharacterId, nextMapId).catch(() => {})

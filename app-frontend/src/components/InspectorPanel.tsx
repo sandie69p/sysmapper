@@ -27,16 +27,18 @@ export function InspectorPanel({
   onDisconnectEdge,
   onClose,
 }: InspectorPanelProps) {
-  const [regionName, setRegionName] = useState<string | null>(null)
-  const [showInfoText, setShowInfoText] = useState('')
+  const [regionInfo, setRegionInfo] = useState<{ systemId: number; name: string } | null>(null)
+  const [showInfoDraft, setShowInfoDraft] = useState<{ edgeId: string; text: string }>({ edgeId: '', text: '' })
 
   useEffect(() => {
-    setRegionName(null)
-    if (!node?.solarSystemId) return
+    const sysId = node?.solarSystemId
+    if (!sysId) return
     let cancelled = false
-    void resolveSystemById(node.solarSystemId)
+    void resolveSystemById(sysId)
       .then((res) => {
-        if (!cancelled && res.regionName) setRegionName(res.regionName)
+        if (!cancelled && res.regionName) {
+          setRegionInfo({ systemId: sysId, name: res.regionName })
+        }
       })
       .catch(() => {})
     return () => {
@@ -44,9 +46,8 @@ export function InspectorPanel({
     }
   }, [node?.solarSystemId])
 
-  useEffect(() => {
-    setShowInfoText('')
-  }, [edge?.id])
+  const regionName = regionInfo && regionInfo.systemId === node?.solarSystemId ? regionInfo.name : null
+  const showInfoText = edge && showInfoDraft.edgeId === edge.id ? showInfoDraft.text : ''
 
   if (!node && !edge) return null
 
@@ -254,7 +255,7 @@ export function InspectorPanel({
                   <textarea
                     className="inspector-textarea"
                     value={showInfoText}
-                    onChange={(e) => setShowInfoText(e.target.value)}
+                    onChange={(e) => setShowInfoDraft({ edgeId: edge.id, text: e.target.value })}
                     placeholder="Incolla qui il testo Show Info del wormhole..."
                   />
                   <div className="inspector-actions">
@@ -264,7 +265,7 @@ export function InspectorPanel({
                       disabled={!showInfoText.trim()}
                       onClick={() => {
                         onApplyShowInfo(edge.id, showInfoText)
-                        setShowInfoText('')
+                        setShowInfoDraft({ edgeId: edge.id, text: '' })
                       }}
                     >
                       Applica Show Info

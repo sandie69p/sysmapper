@@ -24,6 +24,17 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
+.eve-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #181a20;
+  border: 1px solid #2e323c;
+  border-radius: 7px;
+  padding: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
 .eve-auth-connect {
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
