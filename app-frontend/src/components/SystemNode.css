@@ -31,8 +31,25 @@
   box-shadow: 0 0 0 1px rgba(217, 68, 68, 0.15), 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
-.system-node--current {
-  box-shadow: 0 0 0 2px rgba(62, 207, 90, 0.65), 0 4px 16px rgba(0, 0, 0, 0.55);
+.system-node__pilots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: 6px;
+  color: #3ecf5a;
+}
+
+.system-node__pilot-icon {
+  display: block;
+  filter: drop-shadow(0 0 3px rgba(62, 207, 90, 0.45));
+}
+
+.system-node__pilot-more {
+  font-size: 10px;
+  font-weight: 700;
+  color: #3ecf5a;
+  margin-left: 1px;
 }
 
 /* Dynamic per-connection ports */

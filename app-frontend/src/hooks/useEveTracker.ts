@@ -106,6 +106,33 @@ export function useEveTracker() {
     fetch(`/api/tracker/characters/${characterId}`, { method: 'DELETE' }).catch(() => {})
   }, [])
 
+  const connectToMap = useCallback(async (characterId: number, mapId: string) => {
+    const res = await fetch(`/api/tracker/characters/${encodeURIComponent(characterId)}/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mapId }),
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      throw new Error(text || `Errore connessione mappa (${res.status})`)
+    }
+    const updated = (await res.json()) as EveCharacterSession
+    setCharacters((prev) => prev.map((c) => (c.characterId === characterId ? updated : c)))
+    return updated
+  }, [])
+
+  const disconnectFromMap = useCallback(async (characterId: number) => {
+    const res = await fetch(`/api/tracker/characters/${encodeURIComponent(characterId)}/disconnect`, {
+      method: 'POST',
+    })
+    if (!res.ok) {
+      throw new Error(`Errore disconnessione mappa (${res.status})`)
+    }
+    const updated = (await res.json()) as EveCharacterSession
+    setCharacters((prev) => prev.map((c) => (c.characterId === characterId ? updated : c)))
+    return updated
+  }, [])
+
   const selectCharacter = useCallback((id: number | null) => {
     setActiveId(id)
     if (id !== null) {
@@ -123,5 +150,7 @@ export function useEveTracker() {
     error,
     connect,
     disconnect,
+    connectToMap,
+    disconnectFromMap,
   }
 }

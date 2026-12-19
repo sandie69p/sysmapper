@@ -5,12 +5,15 @@ import fyi.sysmapper.backend.entity.CharacterSessionEntity;
 import fyi.sysmapper.backend.entity.CustomGroupEntity;
 import fyi.sysmapper.backend.entity.CustomGroupMemberEntity;
 import fyi.sysmapper.backend.entity.CustomGroupMemberId;
+import fyi.sysmapper.backend.entity.MapPermissionEntity;
+import fyi.sysmapper.backend.entity.MapPermissionId;
 import fyi.sysmapper.backend.entity.MapScopeType;
 import fyi.sysmapper.backend.entity.MapWorkspaceEntity;
 import fyi.sysmapper.backend.repository.CharacterSessionRepository;
 import fyi.sysmapper.backend.repository.CustomGroupMemberRepository;
 import fyi.sysmapper.backend.repository.CustomGroupRepository;
 import fyi.sysmapper.backend.repository.MapCleanerRepository;
+import fyi.sysmapper.backend.repository.MapPermissionRepository;
 import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +21,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +36,7 @@ public class MapPermissionService {
 
     private final MapWorkspaceRepository mapRepo;
     private final MapCleanerRepository cleanerRepo;
+    private final MapPermissionRepository permRepo;
     private final CustomGroupRepository groupRepo;
     private final CustomGroupMemberRepository memberRepo;
     private final CharacterSessionRepository sessionRepo;
@@ -40,24 +45,128 @@ public class MapPermissionService {
     private final Map<Long, CachedLong> corpCeoCache = new ConcurrentHashMap<>();
     private final Map<Long, CachedLong> allianceExecutorCache = new ConcurrentHashMap<>();
 
-    public boolean canClearMap(String mapId, Long characterId) {
-        String resolvedMapId = resolveMapId(mapId);
-        MapWorkspaceEntity map = mapRepo.findById(resolvedMapId).orElse(null);
-        if (map == null) {
-            return "default".equals(resolvedMapId);
+    public ResolvedMapPermissions resolvePermissions(String mapId, Long characterId, String sessionOwnerId) {
+        if (mapId == null || mapId.isBlank()) {
+            return ResolvedMapPermissions.NONE;
         }
-        if (characterId == null) {
+        String trimmed = mapId.trim();
+
+        if (trimmed.startsWith("personal:")) {
+            boolean isOwner = sessionOwnerId != null && trimmed.equals("personal:" + sessionOwnerId);
+            return isOwner
+                    ? new ResolvedMapPermissions(true, true, true, false, false)
+                    : ResolvedMapPermissions.NONE;
+        }
+
+        if ("default".equals(trimmed)) {
+            return ResolvedMapPermissions.NONE;
+        }
+
+        MapWorkspaceEntity map = mapRepo.findById(trimmed).orElse(null);
+        if (map == null || characterId == null) {
+            return ResolvedMapPermissions.NONE;
+        }
+
+        if (canManagePermissions(map, characterId)) {
+            return new ResolvedMapPermissions(true, true, true, true, true);
+        }
+
+        MapScopeType scope = map.getScopeType();
+        if (scope == MapScopeType.PERSONAL) {
+            return ResolvedMapPermissions.NONE;
+        }
+
+        CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
+        boolean legacyCleaner = cleanerRepo.existsByMapIdAndCharacterId(trimmed, characterId);
+        MapPermissionEntity explicit = permRepo.findById(new MapPermissionId(trimmed, characterId)).orElse(null);
+
+        if (scope == MapScopeType.CORP) {
+            Long corpId = parseLong(map.getScopeId());
+            if (session == null || corpId == null || !corpId.equals(session.getCorporationId())) {
+                return ResolvedMapPermissions.NONE;
+            }
+            if (explicit != null) {
+                return new ResolvedMapPermissions(
+                        explicit.isCanView(),
+                        explicit.isCanMap(),
+                        explicit.isCanClear() || legacyCleaner,
+                        false,
+                        false
+                );
+            }
+            boolean primary = isPrimaryForScope(map);
+            return new ResolvedMapPermissions(true, primary, legacyCleaner, false, false);
+        }
+
+        if (scope == MapScopeType.ALLIANCE) {
+            Long allianceId = parseLong(map.getScopeId());
+            if (session == null || allianceId == null || !allianceId.equals(session.getAllianceId())) {
+                return ResolvedMapPermissions.NONE;
+            }
+            if (explicit != null) {
+                return new ResolvedMapPermissions(
+                        explicit.isCanView(),
+                        explicit.isCanMap(),
+                        explicit.isCanClear() || legacyCleaner,
+                        false,
+                        false
+                );
+            }
+            boolean primary = isPrimaryForScope(map);
+            return new ResolvedMapPermissions(true, primary, legacyCleaner, false, false);
+        }
+
+        if (scope == MapScopeType.CUSTOM && map.getScopeId() != null) {
+            boolean isMember = memberRepo.existsById(new CustomGroupMemberId(map.getScopeId(), characterId));
+            if (!isMember) {
+                return ResolvedMapPermissions.NONE;
+            }
+            if (explicit != null) {
+                return new ResolvedMapPermissions(
+                        explicit.isCanView(),
+                        explicit.isCanMap(),
+                        explicit.isCanClear() || legacyCleaner,
+                        false,
+                        false
+                );
+            }
+            return new ResolvedMapPermissions(true, false, legacyCleaner, false, false);
+        }
+
+        return ResolvedMapPermissions.NONE;
+    }
+
+    private boolean isPrimaryForScope(MapWorkspaceEntity map) {
+        if (map.isPrimaryForScope()) return true;
+        if (map.getScopeType() == null || map.getScopeId() == null) return false;
+        List<MapWorkspaceEntity> siblingMaps = mapRepo.findByScopeTypeAndScopeId(map.getScopeType(), map.getScopeId());
+        if (siblingMaps.isEmpty()) return false;
+        if (siblingMaps.stream().anyMatch(MapWorkspaceEntity::isPrimaryForScope)) {
             return false;
         }
-        if (canManagePermissions(map, characterId)) {
-            return true;
-        }
-        return cleanerRepo.existsByMapIdAndCharacterId(resolvedMapId, characterId);
+        MapWorkspaceEntity oldest = siblingMaps.stream()
+                .min(Comparator.comparing(m -> m.getCreatedAt() != null ? m.getCreatedAt() : Long.MAX_VALUE))
+                .orElse(null);
+        return oldest != null && oldest.getId().equals(map.getId());
+    }
+
+    public boolean canViewMap(String mapId, Long characterId, String sessionOwnerId) {
+        return resolvePermissions(mapId, characterId, sessionOwnerId).canView();
+    }
+
+    public boolean canMapOnMap(String mapId, Long characterId, String sessionOwnerId) {
+        return resolvePermissions(mapId, characterId, sessionOwnerId).canMap();
+    }
+
+    public boolean canClearMap(String mapId, Long characterId, String sessionOwnerId) {
+        return resolvePermissions(mapId, characterId, sessionOwnerId).canClear();
     }
 
     public boolean canManagePermissions(String mapId, Long characterId) {
-        String resolvedMapId = resolveMapId(mapId);
-        MapWorkspaceEntity map = mapRepo.findById(resolvedMapId).orElse(null);
+        if (mapId == null || mapId.isBlank() || mapId.startsWith("personal:") || "default".equals(mapId)) {
+            return false;
+        }
+        MapWorkspaceEntity map = mapRepo.findById(mapId.trim()).orElse(null);
         if (map == null || characterId == null) {
             return false;
         }
@@ -65,11 +174,7 @@ public class MapPermissionService {
     }
 
     public boolean canDeleteMap(String mapId, Long characterId) {
-        String resolvedMapId = resolveMapId(mapId);
-        if ("default".equals(resolvedMapId)) {
-            return false;
-        }
-        return canManagePermissions(resolvedMapId, characterId);
+        return canManagePermissions(mapId, characterId);
     }
 
     private boolean canManagePermissions(MapWorkspaceEntity map, Long characterId) {
@@ -191,10 +296,6 @@ public class MapPermissionService {
         return null;
     }
 
-    private static String resolveMapId(String mapId) {
-        return (mapId == null || mapId.isBlank()) ? "default" : mapId.trim();
-    }
-
     private static Long parseLong(String value) {
         if (value == null || value.isBlank()) return null;
         try {
@@ -208,5 +309,15 @@ public class MapPermissionService {
     }
 
     public record CharacterIdentity(long characterId, String characterName) {
+    }
+
+    public record ResolvedMapPermissions(
+            boolean canView,
+            boolean canMap,
+            boolean canClear,
+            boolean canDelete,
+            boolean canManagePermissions
+    ) {
+        public static final ResolvedMapPermissions NONE = new ResolvedMapPermissions(false, false, false, false, false);
     }
 }

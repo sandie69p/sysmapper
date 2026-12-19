@@ -106,7 +106,7 @@ export function SystemNode({
   const {
     id, x, y, systemClass, securityStatus, alias, name,
     statics = [], wandering = [], planets, effect = 'No Effect', shattered = 'none',
-    status = 'default', isCurrentLocation, isHome, hasStructure, isDanger, badge,
+    status = 'default', pilotCount = 0, isHome, hasStructure, isDanger, badge,
   } = data
 
   const isKSpace = systemClass === 'hs' || systemClass === 'ls' || systemClass === 'ns'
@@ -128,10 +128,10 @@ export function SystemNode({
   return (
     <div
       ref={(el) => setNodeRef(id, el)}
-      className={`system-node ${status !== 'default' ? `system-node--${status}` : ''} ${isCurrentLocation ? 'system-node--current' : ''} ${isLinkingTarget ? 'system-node--link-target' : ''}`.trim()}
+      className={`system-node ${status !== 'default' ? `system-node--${status}` : ''} ${isLinkingTarget ? 'system-node--link-target' : ''}`.trim()}
       style={{
         transform: `translate3d(${x}px, ${y}px, 0)`,
-        ...(secColor && !isCurrentLocation && status === 'default'
+        ...(secColor && status === 'default'
           ? { boxShadow: `inset 3px 0 0 ${secColor}, 0 4px 14px rgba(0, 0, 0, 0.45)` }
           : undefined),
       }}
@@ -189,6 +189,27 @@ export function SystemNode({
           {showName && (
             <span className={`system-node__name${alias ? '' : ' system-node__name--primary'}`}>
               {name}
+            </span>
+          )}
+          {pilotCount > 0 && (
+            <span
+              className="system-node__pilots"
+              title={`${pilotCount} ${pilotCount === 1 ? 'pilota presente' : 'piloti presenti'}`}
+            >
+              {Array.from({ length: Math.min(pilotCount, 6) }).map((_, i) => (
+                <svg
+                  key={i}
+                  className="system-node__pilot-icon"
+                  viewBox="0 0 16 16"
+                  width="11"
+                  height="11"
+                  aria-hidden="true"
+                >
+                  <circle cx="8" cy="5" r="2.7" fill="currentColor" />
+                  <path d="M3.2 13.5c.4-2.5 2.2-3.8 4.8-3.8s4.4 1.3 4.8 3.8" fill="currentColor" />
+                </svg>
+              ))}
+              {pilotCount > 6 && <span className="system-node__pilot-more">+{pilotCount - 6}</span>}
             </span>
           )}
         </div>

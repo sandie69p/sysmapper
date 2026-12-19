@@ -101,3 +101,40 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.workspace-connect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #181a20;
+  color: #d1d5db;
+  border: 1px solid #2e323c;
+  border-radius: 7px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.workspace-connect-btn:hover:not(:disabled) {
+  border-color: #f0a429;
+  color: #f3f4f6;
+}
+
+.workspace-connect-btn--connected {
+  background: rgba(20, 83, 45, 0.45);
+  border-color: rgba(62, 207, 90, 0.65);
+  color: #3ecf5a;
+}
+
+.workspace-connect-btn--connected:hover:not(:disabled) {
+  border-color: #e05252;
+  color: #fca5a5;
+}
+
+.workspace-connect-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

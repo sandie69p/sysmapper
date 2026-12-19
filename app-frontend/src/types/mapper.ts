@@ -44,7 +44,7 @@ export interface SystemNodeData {
   effect?: SystemEffect
   shattered?: ShatteredState
   status?: NodeStatus
-  isCurrentLocation?: boolean
+  pilotCount?: number
   isHome?: boolean
   hasStructure?: boolean
   isDanger?: boolean

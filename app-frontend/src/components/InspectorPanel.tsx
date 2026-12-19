@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
 import { WH_EFFECT_DETAILS } from '../constants/whEffects'
 import { resolveSystemById } from '../services/systemResolver'
-import type { EveCharacterSession } from '../types/eve'
 import type { RopeConnection, SystemNodeData, WhLifetime, WhMass } from '../types/mapper'
 import { roundSecurity } from '../utils/security'
+import { estimateRemainingMass, formatTonnes } from '../utils/whShowInfo'
 import './InspectorPanel.css'
 
 interface InspectorPanelProps {
   node: SystemNodeData | null
   edge: RopeConnection | null
   nodes: SystemNodeData[]
-  characters: EveCharacterSession[]
+  canMap: boolean
   onUpdateEdge: (edgeId: string, patch: Partial<RopeConnection>) => void
   onApplyShowInfo: (edgeId: string, rawText: string) => void
   onDisconnectEdge: (edgeId: string) => void
@@ -21,7 +21,7 @@ export function InspectorPanel({
   node,
   edge,
   nodes,
-  characters,
+  canMap,
   onUpdateEdge,
   onApplyShowInfo,
   onDisconnectEdge,
@@ -57,9 +57,7 @@ export function InspectorPanel({
       onClick={(e) => e.stopPropagation()}
     >
       {node && (() => {
-        const pilotsHere = node.solarSystemId
-          ? characters.filter((c) => c.online && c.currentSystemId === node.solarSystemId)
-          : []
+        const pilotCount = node.pilotCount ?? 0
         const effectKey = node.effect && node.effect !== 'No Effect' ? node.effect : null
         const effectDetail = effectKey ? WH_EFFECT_DETAILS[effectKey] : null
 
@@ -130,18 +128,11 @@ export function InspectorPanel({
               )}
 
               <div className="inspector-section">
-                <span className="inspector-section__label">Piloti presenti ({pilotsHere.length})</span>
-                {pilotsHere.length > 0 ? (
-                  <div className="inspector-pills">
-                    {pilotsHere.map((p) => (
-                      <span key={p.characterId} className="inspector-pill">
-                        ● {p.characterName}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span style={{ color: '#6b7280', fontSize: 12 }}>Nessun pilota online qui</span>
-                )}
+                <span className="inspector-section__label">Presenza anonima</span>
+                <div className="inspector-kv">
+                  <div className="inspector-kv__k">Piloti nel sistema</div>
+                  <div className="inspector-kv__v">{pilotCount}</div>
+                </div>
               </div>
             </div>
           </>
@@ -153,6 +144,7 @@ export function InspectorPanel({
         const nodeB = nodes.find((n) => n.id === edge.b)
         const currentMass: WhMass = edge.mass ?? 'fresh'
         const currentLife: WhLifetime = edge.lifetime ?? 'normal'
+        const massEstimate = estimateRemainingMass(edge.whCode, currentMass)
 
         return (
           <>
@@ -175,6 +167,7 @@ export function InspectorPanel({
                   type="text"
                   className="inspector-input"
                   value={edge.whCode ?? ''}
+                  disabled={!canMap}
                   onChange={(e) => onUpdateEdge(edge.id, { whCode: e.target.value.toUpperCase() })}
                   placeholder="es. U210, B274, K162"
                   maxLength={8}
@@ -186,6 +179,7 @@ export function InspectorPanel({
                 <div className="inspector-btn-group">
                   <button
                     type="button"
+                    disabled={!canMap}
                     className={`inspector-choice${currentMass === 'fresh' ? ' inspector-choice--active' : ''}`}
                     onClick={() => onUpdateEdge(edge.id, { mass: 'fresh' })}
                   >
@@ -193,6 +187,7 @@ export function InspectorPanel({
                   </button>
                   <button
                     type="button"
+                    disabled={!canMap}
                     className={`inspector-choice inspector-choice--warn${currentMass === 'reduced' ? ' inspector-choice--active' : ''}`}
                     onClick={() => onUpdateEdge(edge.id, { mass: 'reduced' })}
                   >
@@ -200,11 +195,28 @@ export function InspectorPanel({
                   </button>
                   <button
                     type="button"
+                    disabled={!canMap}
                     className={`inspector-choice inspector-choice--danger${currentMass === 'critical' ? ' inspector-choice--active' : ''}`}
                     onClick={() => onUpdateEdge(edge.id, { mass: 'critical' })}
                   >
                     Critical
                   </button>
+                </div>
+                <div className="inspector-mass-meta">
+                  <div className="inspector-mass-meta__row">
+                    <span>Massa residua ({massEstimate.qualitativePct})</span>
+                    <strong>
+                      {massEstimate.minTonnes !== null && massEstimate.maxTonnes !== null
+                        ? `${formatTonnes(massEstimate.minTonnes)} – ${formatTonnes(massEstimate.maxTonnes)}`
+                        : 'K162 / Codice sconosciuto'}
+                    </strong>
+                  </div>
+                  {massEstimate.maxJumpTonnes !== null && (
+                    <div className="inspector-mass-meta__row">
+                      <span>Max Jump</span>
+                      <strong>{formatTonnes(massEstimate.maxJumpTonnes)}</strong>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -213,6 +225,7 @@ export function InspectorPanel({
                 <div className="inspector-btn-group inspector-btn-group--two">
                   <button
                     type="button"
+                    disabled={!canMap}
                     className={`inspector-choice${currentLife === 'normal' ? ' inspector-choice--active' : ''}`}
                     onClick={() => onUpdateEdge(edge.id, { lifetime: 'normal', observedState: 'fresh' })}
                   >
@@ -220,6 +233,7 @@ export function InspectorPanel({
                   </button>
                   <button
                     type="button"
+                    disabled={!canMap}
                     className={`inspector-choice inspector-choice--eol${currentLife === 'eol' ? ' inspector-choice--active' : ''}`}
                     onClick={() =>
                       onUpdateEdge(edge.id, {
@@ -234,38 +248,40 @@ export function InspectorPanel({
                 </div>
               </div>
 
-              <div className="inspector-section">
-                <label className="inspector-section__label">Incolla Show Info EVE (opzionale)</label>
-                <textarea
-                  className="inspector-textarea"
-                  value={showInfoText}
-                  onChange={(e) => setShowInfoText(e.target.value)}
-                  placeholder="Incolla qui il testo Show Info del wormhole..."
-                />
-                <div className="inspector-actions">
-                  <button
-                    type="button"
-                    className="inspector-btn-primary"
-                    disabled={!showInfoText.trim()}
-                    onClick={() => {
-                      onApplyShowInfo(edge.id, showInfoText)
-                      setShowInfoText('')
-                    }}
-                  >
-                    Applica Show Info
-                  </button>
-                  <button
-                    type="button"
-                    className="inspector-btn-danger"
-                    onClick={() => {
-                      onDisconnectEdge(edge.id)
-                      onClose()
-                    }}
-                  >
-                    Scollega
-                  </button>
+              {canMap && (
+                <div className="inspector-section">
+                  <label className="inspector-section__label">Incolla Show Info EVE (opzionale)</label>
+                  <textarea
+                    className="inspector-textarea"
+                    value={showInfoText}
+                    onChange={(e) => setShowInfoText(e.target.value)}
+                    placeholder="Incolla qui il testo Show Info del wormhole..."
+                  />
+                  <div className="inspector-actions">
+                    <button
+                      type="button"
+                      className="inspector-btn-primary"
+                      disabled={!showInfoText.trim()}
+                      onClick={() => {
+                        onApplyShowInfo(edge.id, showInfoText)
+                        setShowInfoText('')
+                      }}
+                    >
+                      Applica Show Info
+                    </button>
+                    <button
+                      type="button"
+                      className="inspector-btn-danger"
+                      onClick={() => {
+                        onDisconnectEdge(edge.id)
+                        onClose()
+                      }}
+                    >
+                      Scollega
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </>
         )

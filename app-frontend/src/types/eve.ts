@@ -12,6 +12,12 @@ export interface EveCharacterSession {
   corporationId?: number | null
   allianceId?: number | null
   activeMapId?: string | null
+  connectedMapId?: string | null
+}
+
+export interface ConnectedPilot {
+  characterName: string
+  online: boolean
 }
 
 export interface ResolvedSystem {

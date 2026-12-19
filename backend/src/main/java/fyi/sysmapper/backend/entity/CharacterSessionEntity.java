@@ -39,4 +39,6 @@ public class CharacterSessionEntity {
     private Long corporationId;
     private Long allianceId;
     private String activeMapId;
+    private String connectedMapId;
+    private String sessionOwnerId;
 }

@@ -27,5 +27,6 @@ public class MapWorkspaceEntity {
     private MapScopeType scopeType;
 
     private String scopeId;
+    private boolean primaryForScope;
     private Long createdAt;
 }

@@ -275,3 +275,27 @@
 .inspector-btn-danger:hover {
   background: rgba(224, 82, 82, 0.24);
 }
+
+.inspector-mass-meta {
+  background: #14171f;
+  border: 1px solid #232834;
+  border-radius: 6px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #9ca3af;
+}
+
+.inspector-mass-meta__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspector-mass-meta__row strong {
+  color: #f3f4f6;
+  font-weight: 600;
+}

@@ -26,15 +26,29 @@ export interface MapCleaner {
   grantedByCharacterId: number
 }
 
-export interface MapPermissions {
+export interface MapPermissionEntry {
+  mapId: string
+  characterId: number
+  characterName: string
+  canView: boolean
+  canMap: boolean
   canClear: boolean
-  canManagePermissions: boolean
+  grantedByCharacterId: number
+}
+
+export interface MapPermissions {
+  canView: boolean
+  canMap: boolean
+  canClear: boolean
   canDelete?: boolean
+  canManagePermissions: boolean
+  permissions: MapPermissionEntry[]
   cleaners: MapCleaner[]
 }
 
-export async function fetchAccessibleMaps(characterId: number): Promise<MapWorkspace[]> {
-  const res = await fetch(`/api/maps?characterId=${encodeURIComponent(characterId)}`)
+export async function fetchAccessibleMaps(characterId: number | null): Promise<MapWorkspace[]> {
+  const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : ''
+  const res = await fetch(`/api/maps${qs}`)
   if (!res.ok) throw new Error(`Errore caricamento mappe (${res.status})`)
   return (await res.json()) as MapWorkspace[]
 }
@@ -108,9 +122,54 @@ export async function fetchMapPermissions(mapId: string, characterId: number | n
   const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : ''
   const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/permissions${qs}`)
   if (!res.ok) {
-    return { canClear: mapId === 'default', canManagePermissions: false, cleaners: [] }
+    const isPersonal = mapId === 'default' || mapId.startsWith('personal:')
+    return {
+      canView: isPersonal,
+      canMap: isPersonal,
+      canClear: isPersonal,
+      canManagePermissions: false,
+      permissions: [],
+      cleaners: [],
+    }
   }
   return (await res.json()) as MapPermissions
+}
+
+export async function upsertMapPermission(
+  mapId: string,
+  params: {
+    grantedByCharacterId: number
+    characterName?: string
+    characterId?: number
+    canView: boolean
+    canMap: boolean
+    canClear: boolean
+  },
+): Promise<MapPermissionEntry> {
+  const res = await fetch(`/api/maps/${encodeURIComponent(mapId)}/permissions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Errore salvataggio permessi (${res.status})`)
+  }
+  return (await res.json()) as MapPermissionEntry
+}
+
+export async function deleteMapPermission(
+  mapId: string,
+  characterId: number,
+  requesterCharacterId: number,
+): Promise<void> {
+  const res = await fetch(
+    `/api/maps/${encodeURIComponent(mapId)}/permissions/${encodeURIComponent(characterId)}?requesterCharacterId=${encodeURIComponent(requesterCharacterId)}`,
+    { method: 'DELETE' },
+  )
+  if (!res.ok) {
+    throw new Error(`Errore rimozione permesso (${res.status})`)
+  }
 }
 
 export async function addMapCleaner(

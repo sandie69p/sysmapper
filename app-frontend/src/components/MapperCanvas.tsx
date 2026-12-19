@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useEveTracker } from '../hooks/useEveTracker'
 import { createRope, ropeToSvgPath, stepRope, type Rect, type RopeState, type Vec2 } from '../physics/rope'
 import { checkStargateLink, resolveSystemById } from '../services/systemResolver'
-import type { ResolvedSystem } from '../types/eve'
+import type { ConnectedPilot, ResolvedSystem } from '../types/eve'
 import {
   fetchAccessibleMaps,
   fetchCharacterGroups,
@@ -99,9 +99,13 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   )
   const [maps, setMaps] = useState<MapWorkspace[]>([])
   const [groups, setGroups] = useState<CustomGroup[]>([])
+  const [connectedPilots, setConnectedPilots] = useState<ConnectedPilot[]>([])
   const [mapPermissions, setMapPermissions] = useState<MapPermissions>({
+    canView: true,
+    canMap: true,
     canClear: true,
     canManagePermissions: false,
+    permissions: [],
     cleaners: [],
   })
   const [saved] = useState(() => loadSavedMap(initialNodes, initialConnections))
@@ -116,6 +120,13 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   const [emptyCurrentSystem, setEmptyCurrentSystem] = useState<ResolvedSystem | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [dbHydrated, setDbHydrated] = useState(false)
+
+  const eve = useEveTracker()
+  const activeCharacterId = eve.activeCharacter?.characterId ?? null
+  const activeCharacterMapId = eve.activeCharacter?.activeMapId ?? null
+  const activeCharacterOnline = Boolean(eve.activeCharacter?.online)
+  const activeCharacterSystemId = eve.activeCharacter?.currentSystemId ?? null
+  const activeCharacterConnectedMapId = eve.activeCharacter?.connectedMapId ?? null
 
   const canvasRef = useRef<HTMLElement | null>(null)
   const nodesRef = useRef(nodes)
@@ -234,12 +245,14 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     ropesRef.current.clear()
 
     const mapParam = encodeURIComponent(activeMapId)
-    fetch(`/api/map?mapId=${mapParam}`)
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
+    fetch(`/api/map?mapId=${mapParam}${charParam}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { nodes?: SystemNodeData[]; connections?: unknown[] } | null) => {
+      .then((data: { nodes?: SystemNodeData[]; connections?: unknown[]; connectedPilots?: ConnectedPilot[] } | null) => {
         if (cancelled || !data) return
         setNodes(data.nodes ?? [])
         setConnections(normalizeConnections(data.connections ?? []))
+        setConnectedPilots(data.connectedPilots ?? [])
       })
       .catch(() => {})
       .finally(() => {
@@ -248,40 +261,47 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     return () => {
       cancelled = true
     }
-  }, [activeMapId])
+  }, [activeMapId, activeCharacterId])
 
   // Persist to localStorage & backend (debounced, only on local edits)
   useEffect(() => {
     localStorage.setItem(getMapStorageKey(activeMapId), JSON.stringify({ nodes, connections }))
-    if (!dbHydrated || !dirtyRef.current) return
+    if (!dbHydrated || !dirtyRef.current || !mapPermissions.canMap) return
     const targetMapId = activeMapId
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
     const timer = window.setTimeout(() => {
       if (activeMapIdRef.current !== targetMapId) return
       dirtyRef.current = false
-      fetch(`/api/map?mapId=${encodeURIComponent(targetMapId)}`, {
+      fetch(`/api/map?mapId=${encodeURIComponent(targetMapId)}${charParam}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nodes, connections }),
       }).catch(() => {})
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [nodes, connections, dbHydrated, activeMapId])
+  }, [nodes, connections, dbHydrated, activeMapId, activeCharacterId, mapPermissions.canMap])
 
   // Periodic lightweight sync from backend (source of truth for ESI polling)
   useEffect(() => {
     if (!dbHydrated) return
     let cancelled = false
     const targetMapId = activeMapId
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
 
     const pollMap = async () => {
       if (cancelled || dragNodeRef.current || dirtyRef.current) return
       try {
-        const res = await fetch(`/api/map?mapId=${encodeURIComponent(targetMapId)}`)
+        const res = await fetch(`/api/map?mapId=${encodeURIComponent(targetMapId)}${charParam}`)
         if (!res.ok || cancelled || dragNodeRef.current || dirtyRef.current || activeMapIdRef.current !== targetMapId) return
-        const data = (await res.json()) as { nodes?: SystemNodeData[]; connections?: unknown[] }
+        const data = (await res.json()) as {
+          nodes?: SystemNodeData[]
+          connections?: unknown[]
+          connectedPilots?: ConnectedPilot[]
+        }
         const serverNodes = data.nodes ?? []
         const serverConnections = normalizeConnections(data.connections ?? [])
 
+        setConnectedPilots(data.connectedPilots ?? [])
         setNodes((prev) => {
           const draggingId = dragNodeRef.current?.id
           if (!draggingId) return serverNodes
@@ -302,7 +322,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [dbHydrated, activeMapId])
+  }, [dbHydrated, activeMapId, activeCharacterId])
 
   const addUndirectedEdge = useCallback(async (id1: string, id2: string, sysId1?: number, sysId2?: number) => {
     if (id1 === id2) return
@@ -337,14 +357,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     setConnections((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, newEdge]))
   }, [])
 
-  const eve = useEveTracker()
-  const activeCharacterId = eve.activeCharacter?.characterId ?? null
-  const activeCharacterMapId = eve.activeCharacter?.activeMapId ?? null
-  const activeCharacterOnline = Boolean(eve.activeCharacter?.online)
-  const activeCharacterSystemId = eve.activeCharacter?.currentSystemId ?? null
-
   useEffect(() => {
-    if (!dbHydrated || nodes.length > 0 || !activeCharacterOnline || !activeCharacterSystemId) {
+    if (
+      !dbHydrated ||
+      nodes.length > 0 ||
+      !activeCharacterOnline ||
+      !activeCharacterSystemId ||
+      activeCharacterConnectedMapId !== activeMapId ||
+      !mapPermissions.canMap
+    ) {
       setEmptyCurrentSystem(null)
       return
     }
@@ -359,12 +380,20 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     return () => {
       cancelled = true
     }
-  }, [dbHydrated, nodes.length, activeCharacterOnline, activeCharacterSystemId])
+  }, [
+    dbHydrated,
+    nodes.length,
+    activeCharacterOnline,
+    activeCharacterSystemId,
+    activeCharacterConnectedMapId,
+    activeMapId,
+    mapPermissions.canMap,
+  ])
 
   const handleAddCurrentSystem = useCallback(() => {
-    if (!emptyCurrentSystem) return
+    if (!emptyCurrentSystem || !mapPermissions.canMap) return
     const mapId = activeMapIdRef.current
-    const nodeId = mapId === 'default'
+    const nodeId = mapId === 'default' || mapId.startsWith('personal:')
       ? `sys-${emptyCurrentSystem.solarSystemId}`
       : `${mapId}:sys-${emptyCurrentSystem.solarSystemId}`
     const center = screenToWorld(window.innerWidth * 0.5, window.innerHeight * 0.5)
@@ -382,24 +411,26 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         effect: emptyCurrentSystem.effect,
         shattered: emptyCurrentSystem.shattered,
         planets: emptyCurrentSystem.planets,
-        isCurrentLocation: true,
       },
     ])
-  }, [emptyCurrentSystem, screenToWorld])
+  }, [emptyCurrentSystem, mapPermissions.canMap, screenToWorld])
 
   const refreshWorkspaces = useCallback(async () => {
-    if (!activeCharacterId) {
-      setMaps([])
-      setGroups([])
-      return
-    }
     try {
-      const [nextMaps, nextGroups] = await Promise.all([
-        fetchAccessibleMaps(activeCharacterId),
-        fetchCharacterGroups(activeCharacterId),
-      ])
+      const nextMaps = await fetchAccessibleMaps(activeCharacterId)
       setMaps(nextMaps)
+      if (!activeCharacterId) {
+        setGroups([])
+        if (nextMaps[0]?.id && (activeMapIdRef.current === 'default' || !activeMapIdRef.current)) {
+          setActiveMapId(nextMaps[0].id)
+        }
+        return
+      }
+      const nextGroups = await fetchCharacterGroups(activeCharacterId)
       setGroups(nextGroups)
+      if (activeMapIdRef.current === 'default' && nextMaps[0]?.id) {
+        setActiveMapId(nextMaps[0].id)
+      }
     } catch {
       // ignore transient workspace fetch errors
     }
@@ -615,12 +646,14 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
   }, [])
 
   const removeConnection = useCallback((id: string) => {
+    if (!mapPermissions.canMap) return
     setConnections((prev) => prev.filter((c) => c.id !== id))
     setSelectedEdgeId((curr) => (curr === id ? null : curr))
-    fetch(`/api/map/edges/${encodeURIComponent(id)}?mapId=${encodeURIComponent(activeMapIdRef.current)}`, {
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
+    fetch(`/api/map/edges/${encodeURIComponent(id)}?mapId=${encodeURIComponent(activeMapIdRef.current)}${charParam}`, {
       method: 'DELETE',
     }).catch(() => {})
-  }, [])
+  }, [activeCharacterId, mapPermissions.canMap])
 
   const handleUpdateEdge = useCallback((edgeId: string, patch: Partial<RopeConnection>) => {
     dirtyRef.current = true
@@ -633,24 +666,6 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     dirtyRef.current = true
     setConnections((prev) => prev.map((c) => (c.id === edgeId ? applyWhShowInfo(c, rawText, ts) : c)))
   }, [])
-
-  const focusNode = useCallback(
-    (nodeId: string) => {
-      const node = nodesRef.current.find((n) => n.id === nodeId)
-      if (!node) return
-      const rect = canvasRef.current?.getBoundingClientRect()
-      const vw = rect?.width ?? window.innerWidth
-      const vh = rect?.height ?? window.innerHeight
-      const { w, h } = getNodeSize(nodeId)
-      const zoom = Math.max(viewportRef.current.zoom, 0.9)
-      const x = vw * 0.5 - (node.x + w * 0.5) * zoom
-      const y = vh * 0.5 - (node.y + h * 0.5) * zoom
-      setViewport({ x, y, zoom })
-      setSelectedNodeId(nodeId)
-      setSelectedEdgeId(null)
-    },
-    [getNodeSize],
-  )
 
   const clearMap = useCallback(() => {
     dirtyRef.current = false
@@ -737,6 +752,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
           activeMapId={activeMapId}
           mapPermissions={mapPermissions}
           onSelectMap={handleSelectMap}
+          onConnectMap={async (mapId) => {
+            if (!activeCharacterId) return
+            await eve.connectToMap(activeCharacterId, mapId)
+            await refreshPermissions()
+          }}
+          onDisconnectMap={async () => {
+            if (!activeCharacterId) return
+            await eve.disconnectFromMap(activeCharacterId)
+          }}
           onRefreshWorkspaces={refreshWorkspaces}
           onRefreshPermissions={refreshPermissions}
         />
@@ -919,16 +943,15 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       <ChainHud
         nodes={nodes}
         connections={connections}
-        characters={eve.characters}
-        activeMapId={activeMapId}
-        onFocusNode={focusNode}
+        connectedPilots={connectedPilots}
+        hasSession={Boolean(eve.activeCharacter)}
       />
 
       <InspectorPanel
         node={selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null}
         edge={selectedEdgeId ? connections.find((c) => c.id === selectedEdgeId) ?? null : null}
         nodes={nodes}
-        characters={eve.characters}
+        canMap={mapPermissions.canMap}
         onUpdateEdge={handleUpdateEdge}
         onApplyShowInfo={handleApplyShowInfo}
         onDisconnectEdge={removeConnection}

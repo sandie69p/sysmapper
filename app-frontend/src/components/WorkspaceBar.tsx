@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
-  addMapCleaner,
   createCustomGroup,
   createMapWorkspace,
+  deleteMapPermission,
   deleteMapWorkspace,
   joinCustomGroup,
-  removeMapCleaner,
+  upsertMapPermission,
   type CustomGroup,
   type MapPermissions,
   type MapScopeType,
@@ -22,6 +22,8 @@ interface WorkspaceBarProps {
   activeMapId: string
   mapPermissions: MapPermissions
   onSelectMap: (mapId: string) => void
+  onConnectMap: (mapId: string) => Promise<void>
+  onDisconnectMap: () => Promise<void>
   onRefreshWorkspaces: () => Promise<void>
   onRefreshPermissions: () => Promise<void>
 }
@@ -35,6 +37,8 @@ export function WorkspaceBar({
   activeMapId,
   mapPermissions,
   onSelectMap,
+  onConnectMap,
+  onDisconnectMap,
   onRefreshWorkspaces,
   onRefreshPermissions,
 }: WorkspaceBarProps) {
@@ -45,10 +49,14 @@ export function WorkspaceBar({
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [groupName, setGroupName] = useState('')
   const [inviteCode, setInviteCode] = useState('')
-  const [cleanerInput, setCleanerInput] = useState('')
+  const [permTargetInput, setPermTargetInput] = useState('')
+  const [permCanView, setPermCanView] = useState(true)
+  const [permCanMap, setPermCanMap] = useState(true)
+  const [permCanClear, setPermCanClear] = useState(false)
   const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [togglingConnection, setTogglingConnection] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -60,16 +68,13 @@ export function WorkspaceBar({
       CUSTOM: [],
     }
     for (const m of maps) {
-      if (m.id === 'default') continue
       byScope[m.scopeType]?.push(m)
     }
     return byScope
   }, [maps])
 
   const dropdownOptions = useMemo<DarkDropdownOption[]>(() => {
-    const opts: DarkDropdownOption[] = [
-      { value: 'default', label: 'Default (Globale)', group: 'DEFAULT' },
-    ]
+    const opts: DarkDropdownOption[] = []
     for (const m of groupedMaps.PERSONAL) {
       opts.push({ value: m.id, label: m.name, group: 'PERSONAL' })
     }
@@ -83,14 +88,36 @@ export function WorkspaceBar({
       const label = m.groupName && m.groupName !== m.name ? `${m.name} (${m.groupName})` : m.name
       opts.push({ value: m.id, label, group: 'GRUPPI' })
     }
+    if (opts.length === 0) {
+      opts.push({ value: activeMapId, label: 'Default (Personal)', group: 'PERSONAL' })
+    }
     return opts
-  }, [groupedMaps])
+  }, [groupedMaps, activeMapId])
 
   const activeMap = useMemo(() => maps.find((m) => m.id === activeMapId) ?? null, [maps, activeMapId])
+  const isPersonalDefault = activeMapId === 'default' || activeMapId.startsWith('personal:')
+  const isConnectedToActiveMap = Boolean(activeCharacter && activeCharacter.connectedMapId === activeMapId)
   const canDeleteActiveMap =
     Boolean(activeCharacter) &&
-    activeMapId !== 'default' &&
+    !isPersonalDefault &&
     Boolean(activeMap?.canDelete || mapPermissions.canDelete)
+
+  const handleToggleConnection = async () => {
+    if (!activeCharacter) return
+    setTogglingConnection(true)
+    setError(null)
+    try {
+      if (isConnectedToActiveMap) {
+        await onDisconnectMap()
+      } else {
+        await onConnectMap(activeMapId)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Errore connessione mappa')
+    } finally {
+      setTogglingConnection(false)
+    }
+  }
 
   const handleDeleteMap = async () => {
     if (!activeCharacter || !canDeleteActiveMap) return
@@ -202,36 +229,39 @@ export function WorkspaceBar({
     }
   }
 
-  const handleAddCleaner = async (e: React.FormEvent) => {
+  const handleSavePermission = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!activeCharacter || !cleanerInput.trim()) return
+    if (!activeCharacter || !permTargetInput.trim()) return
     setSubmitting(true)
     setError(null)
     try {
-      const raw = cleanerInput.trim()
+      const raw = permTargetInput.trim()
       const numericId = /^\d+$/.test(raw) ? Number(raw) : undefined
-      await addMapCleaner(activeMapId, {
+      await upsertMapPermission(activeMapId, {
         grantedByCharacterId: activeCharacter.characterId,
         ...(numericId ? { characterId: numericId } : { characterName: raw }),
+        canView: permCanView,
+        canMap: permCanMap,
+        canClear: permCanClear,
       })
-      setCleanerInput('')
+      setPermTargetInput('')
       await onRefreshPermissions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore autorizzazione pilota')
+      setError(err instanceof Error ? err.message : 'Errore salvataggio permessi')
     } finally {
       setSubmitting(false)
     }
   }
 
-  const handleRemoveCleaner = async (targetCharacterId: number) => {
+  const handleRemovePermission = async (targetCharacterId: number) => {
     if (!activeCharacter) return
     setSubmitting(true)
     setError(null)
     try {
-      await removeMapCleaner(activeMapId, targetCharacterId, activeCharacter.characterId)
+      await deleteMapPermission(activeMapId, targetCharacterId, activeCharacter.characterId)
       await onRefreshPermissions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Errore rimozione pilota')
+      setError(err instanceof Error ? err.message : 'Errore rimozione permesso')
     } finally {
       setSubmitting(false)
     }
@@ -275,6 +305,25 @@ export function WorkspaceBar({
           </button>
         )}
       </div>
+
+      {activeCharacter && (
+        <button
+          type="button"
+          className={`workspace-connect-btn${isConnectedToActiveMap ? ' workspace-connect-btn--connected' : ''}`}
+          onClick={() => void handleToggleConnection()}
+          disabled={togglingConnection}
+          title={
+            isConnectedToActiveMap
+              ? 'Disconnetti il tracking da questa mappa'
+              : 'Connetti il tuo pilota a questa mappa per inviare i salti'
+          }
+        >
+          <span
+            className={`eve-auth-dot ${isConnectedToActiveMap ? 'eve-auth-dot--online' : 'eve-auth-dot--offline'}`}
+          />
+          {togglingConnection ? '...' : isConnectedToActiveMap ? 'Disconnect' : 'Connect'}
+        </button>
+      )}
 
       {confirmDeleteOpen && activeCharacter && (
         <div
@@ -359,7 +408,7 @@ export function WorkspaceBar({
                   className={`workspace-modal__tab${tab === 'permissions' ? ' workspace-modal__tab--active' : ''}`}
                   onClick={() => { setTab('permissions'); setError(null) }}
                 >
-                  Permessi Clear
+                  Permessi
                 </button>
               )}
             </div>
@@ -463,34 +512,53 @@ export function WorkspaceBar({
 
             {tab === 'permissions' && mapPermissions.canManagePermissions && (
               <div className="workspace-modal__form">
-                <form className="workspace-modal__form" onSubmit={handleAddCleaner}>
+                <form className="workspace-modal__form" onSubmit={handleSavePermission}>
                   <div className="workspace-modal__field">
-                    <label>Autorizza pilota al Clear (Nome o ID)</label>
+                    <label>Pilota (Nome o ID)</label>
                     <input
                       type="text"
-                      value={cleanerInput}
-                      onChange={(e) => setCleanerInput(e.target.value)}
+                      value={permTargetInput}
+                      onChange={(e) => setPermTargetInput(e.target.value)}
                       placeholder="es. Pilot Name o 12345678"
                       required
                     />
                   </div>
-                  <button type="submit" className="workspace-modal__submit" disabled={submitting || !cleanerInput.trim()}>
-                    {submitting ? 'Salvataggio...' : 'Autorizza Clear'}
+                  <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#d1d5db' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={permCanView} onChange={(e) => setPermCanView(e.target.checked)} />
+                      View
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={permCanMap} onChange={(e) => setPermCanMap(e.target.checked)} />
+                      Map
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={permCanClear} onChange={(e) => setPermCanClear(e.target.checked)} />
+                      Clear
+                    </label>
+                  </div>
+                  <button type="submit" className="workspace-modal__submit" disabled={submitting || !permTargetInput.trim()}>
+                    {submitting ? 'Salvataggio...' : 'Salva Permessi'}
                   </button>
                 </form>
 
-                {mapPermissions.cleaners.length > 0 && (
+                {mapPermissions.permissions.length > 0 && (
                   <div className="workspace-modal__groups">
-                    <span className="workspace-modal__groups-title">Piloti autorizzati</span>
-                    {mapPermissions.cleaners.map((c) => (
-                      <div key={c.characterId} className="workspace-modal__invite-box">
-                        <span>{c.characterName}</span>
+                    <span className="workspace-modal__groups-title">Permessi mappa</span>
+                    {mapPermissions.permissions.map((p) => (
+                      <div key={p.characterId} className="workspace-modal__invite-box">
+                        <span>
+                          {p.characterName}{' '}
+                          <small style={{ color: '#9ca3af' }}>
+                            ({[p.canView ? 'View' : null, p.canMap ? 'Map' : null, p.canClear ? 'Clear' : null].filter(Boolean).join(', ') || 'Nessuno'})
+                          </small>
+                        </span>
                         <button
                           type="button"
                           className="workspace-modal__copy-btn"
                           disabled={submitting}
-                          onClick={() => void handleRemoveCleaner(c.characterId)}
-                          title="Rimuovi autorizzazione"
+                          onClick={() => void handleRemovePermission(p.characterId)}
+                          title="Rimuovi permessi"
                         >
                           Rimuovi
                         </button>
