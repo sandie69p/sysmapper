@@ -37,6 +37,18 @@
   background-color: rgba(11, 17, 24, 0.72);
 }
 
+.system-node--placeholder-armed {
+  border-color: rgba(110, 231, 183, 0.9);
+  box-shadow: 0 0 0 1px rgba(110, 231, 183, 0.28), 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.system-node__intel-badge--armed {
+  color: #06090e;
+  background: #6ee7b7;
+  border: 1px solid #6ee7b7;
+  letter-spacing: 0.04em;
+}
+
 .system-node__ph-icon {
   display: inline-flex;
   align-items: center;

@@ -212,6 +212,9 @@ public class MapperApiController {
             if (n.containsKey("placeholder")) {
                 entity.setPlaceholder(Boolean.TRUE.equals(n.get("placeholder")));
             }
+            if (n.containsKey("armedForJump")) {
+                entity.setArmedForJump(Boolean.TRUE.equals(n.get("armedForJump")));
+            }
             if (n.containsKey("placeholderLabel")) {
                 entity.setPlaceholderLabel((String) n.get("placeholderLabel"));
             }
@@ -464,6 +467,7 @@ public class MapperApiController {
         map.put("unscannedWhCount", unscannedWhCount);
         map.put("structureCount", structureCount);
         if (e.isPlaceholder()) map.put("placeholder", true);
+        if (e.isArmedForJump()) map.put("armedForJump", true);
         if (e.getPlaceholderLabel() != null) map.put("placeholderLabel", e.getPlaceholderLabel());
         if (e.getSourceSignatureCode() != null) map.put("sourceSignatureCode", e.getSourceSignatureCode());
         if (e.isHome()) map.put("isHome", true);
@@ -490,6 +494,7 @@ public class MapperApiController {
         if (e.getMaxExpiresAt() != null) map.put("maxExpiresAt", e.getMaxExpiresAt());
         if (e.getLastObsAt() != null) map.put("lastObsAt", e.getLastObsAt());
         if (e.getObservedState() != null) map.put("observedState", e.getObservedState());
+        if (e.getSourceSignatureCode() != null) map.put("sourceSignatureCode", e.getSourceSignatureCode());
         return map;
     }
 

@@ -52,10 +52,18 @@ public class SystemNodeEntity {
     @Builder.Default
     private Boolean placeholder = false;
 
+    @Column(columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean armedForJump = false;
+
     private String placeholderLabel;
     private String sourceSignatureCode;
 
     public boolean isPlaceholder() {
         return Boolean.TRUE.equals(placeholder);
+    }
+
+    public boolean isArmedForJump() {
+        return Boolean.TRUE.equals(armedForJump);
     }
 }

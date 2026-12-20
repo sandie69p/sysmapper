@@ -147,6 +147,45 @@ public class SystemIntelController {
         }
     }
 
+    @PostMapping("/{mapId}/placeholders/{nodeId}/arm")
+    public SystemNodeEntity armPlaceholder(
+            @PathVariable String mapId,
+            @PathVariable String nodeId,
+            @RequestParam(value = "characterId", required = false) Long characterId,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String resolvedMapId = resolveMapId(mapId, request, response);
+        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to arm placeholders on this map");
+        }
+        try {
+            return intelService.armPlaceholder(resolvedMapId, nodeId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
+    @PostMapping("/{mapId}/placeholders/{nodeId}/merge/{targetNodeId}")
+    public SystemNodeEntity mergePlaceholder(
+            @PathVariable String mapId,
+            @PathVariable String nodeId,
+            @PathVariable String targetNodeId,
+            @RequestParam(value = "characterId", required = false) Long characterId,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String resolvedMapId = resolveMapId(mapId, request, response);
+        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to merge placeholders on this map");
+        }
+        try {
+            return intelService.mergePlaceholderIntoTarget(resolvedMapId, nodeId, targetNodeId);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
+    }
+
     @PostMapping("/{mapId}/systems/{systemId}/dscan/paste")
     public Map<String, Object> pasteDscan(
             @PathVariable String mapId,

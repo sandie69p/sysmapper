@@ -178,9 +178,18 @@ public class SystemIntelService {
                     .orElse(null);
             if (existingSig != null && existingSig.getLinkedNodeId() != null) {
                 SystemNodeEntity linked = nodeRepo.findById(existingSig.getLinkedNodeId()).orElse(null);
-                if (linked != null) return linked;
+                if (linked != null) {
+                    if (linked.isPlaceholder()) {
+                        disarmSiblingPlaceholders(mapId, parentNode.getId(), linked.getId());
+                        linked.setArmedForJump(true);
+                        return nodeRepo.save(linked);
+                    }
+                    return linked;
+                }
             }
         }
+
+        disarmSiblingPlaceholders(mapId, parentNode.getId(), null);
 
         String placeholderId = "ph-" + UUID.randomUUID();
         String label = cleanCode != null ? "Unscanned WH (" + cleanCode + ")" : "Unscanned WH";
@@ -195,6 +204,7 @@ public class SystemIntelService {
                 .systemClass("c3")
                 .name(label)
                 .placeholder(true)
+                .armedForJump(true)
                 .placeholderLabel(label)
                 .sourceSignatureCode(cleanCode)
                 .build());
@@ -213,6 +223,7 @@ public class SystemIntelService {
                 .minExpiresAt(now + 4 * HOUR_MS)
                 .maxExpiresAt(now + 24 * HOUR_MS)
                 .lastObsAt(now)
+                .sourceSignatureCode(cleanCode)
                 .build());
 
         if (cleanCode != null) {
@@ -227,6 +238,105 @@ public class SystemIntelService {
     }
 
     @Transactional
+    public SystemNodeEntity armPlaceholder(String mapId, String placeholderNodeId) {
+        SystemNodeEntity placeholder = nodeRepo.findById(placeholderNodeId)
+                .orElseThrow(() -> new IllegalArgumentException("Placeholder node not found"));
+        if (!mapId.equals(placeholder.getMapId())) {
+            throw new IllegalArgumentException("Placeholder does not belong to this map");
+        }
+        if (!placeholder.isPlaceholder()) {
+            throw new IllegalArgumentException("Node is not a placeholder");
+        }
+
+        List<SystemConnectionEntity> allEdges = connectionRepo.findByMapIdScoped(mapId);
+        List<String> parentIds = allEdges.stream()
+                .filter(c -> placeholderNodeId.equals(c.getNodeA()) || placeholderNodeId.equals(c.getNodeB()))
+                .map(c -> placeholderNodeId.equals(c.getNodeA()) ? c.getNodeB() : c.getNodeA())
+                .toList();
+
+        for (String parentId : parentIds) {
+            disarmSiblingPlaceholders(mapId, parentId, placeholderNodeId);
+        }
+
+        placeholder.setArmedForJump(true);
+        return nodeRepo.save(placeholder);
+    }
+
+    @Transactional
+    public SystemNodeEntity mergePlaceholderIntoTarget(String mapId, String placeholderNodeId, String targetNodeId) {
+        if (placeholderNodeId.equals(targetNodeId)) {
+            throw new IllegalArgumentException("Cannot merge a node into itself");
+        }
+        SystemNodeEntity placeholder = nodeRepo.findById(placeholderNodeId)
+                .orElseThrow(() -> new IllegalArgumentException("Placeholder node not found"));
+        SystemNodeEntity target = nodeRepo.findById(targetNodeId)
+                .orElseThrow(() -> new IllegalArgumentException("Target node not found"));
+        if (!mapId.equals(placeholder.getMapId()) || !mapId.equals(target.getMapId())) {
+            throw new IllegalArgumentException("Nodes must belong to this map");
+        }
+        if (!placeholder.isPlaceholder()) {
+            throw new IllegalArgumentException("Source node is not a placeholder");
+        }
+        if (target.isPlaceholder()) {
+            throw new IllegalArgumentException("Target node cannot be a placeholder");
+        }
+
+        String sigCode = placeholder.getSourceSignatureCode();
+        List<SystemConnectionEntity> mapEdges = connectionRepo.findByMapIdScoped(mapId);
+        List<SystemConnectionEntity> phEdges = mapEdges.stream()
+                .filter(c -> placeholderNodeId.equals(c.getNodeA()) || placeholderNodeId.equals(c.getNodeB()))
+                .toList();
+
+        long now = System.currentTimeMillis();
+        for (SystemConnectionEntity phEdge : phEdges) {
+            String parentId = placeholderNodeId.equals(phEdge.getNodeA()) ? phEdge.getNodeB() : phEdge.getNodeA();
+            if (parentId.equals(targetNodeId)) {
+                continue;
+            }
+            String[] pair = {parentId, targetNodeId};
+            Arrays.sort(pair);
+            String targetEdgeId = pair[0] + "--" + pair[1];
+            SystemConnectionEntity targetEdge = connectionRepo.findById(targetEdgeId).orElse(null);
+            if (targetEdge != null && sigCode != null && !sigCode.isBlank()) {
+                targetEdge.setSourceSignatureCode(sigCode);
+                targetEdge.setLastObsAt(now);
+                connectionRepo.save(targetEdge);
+            }
+        }
+
+        List<SystemSignatureEntity> mapSigs = sigRepo.findByMapId(mapId);
+        for (SystemSignatureEntity sig : mapSigs) {
+            if (placeholderNodeId.equals(sig.getLinkedNodeId())) {
+                sig.setLinkedNodeId(targetNodeId);
+                sig.setUpdatedAt(now);
+                sigRepo.save(sig);
+            }
+        }
+
+        connectionRepo.deleteAll(phEdges);
+        nodeRepo.deleteById(placeholderNodeId);
+
+        return target;
+    }
+
+    private void disarmSiblingPlaceholders(String mapId, String parentNodeId, String exceptNodeId) {
+        List<String> neighborIds = connectionRepo.findByMapIdScoped(mapId).stream()
+                .filter(c -> parentNodeId.equals(c.getNodeA()) || parentNodeId.equals(c.getNodeB()))
+                .map(c -> parentNodeId.equals(c.getNodeA()) ? c.getNodeB() : c.getNodeA())
+                .filter(id -> exceptNodeId == null || !exceptNodeId.equals(id))
+                .toList();
+        if (neighborIds.isEmpty()) return;
+
+        List<SystemNodeEntity> siblings = nodeRepo.findAllById(neighborIds);
+        for (SystemNodeEntity sib : siblings) {
+            if (sib.isPlaceholder() && mapId.equals(sib.getMapId()) && sib.isArmedForJump()) {
+                sib.setArmedForJump(false);
+                nodeRepo.save(sib);
+            }
+        }
+    }
+
+    @Transactional
     public SystemNodeEntity resolvePlaceholder(String mapId, String placeholderNodeId, long targetSolarSystemId) {
         SystemNodeEntity placeholder = nodeRepo.findById(placeholderNodeId)
                 .orElseThrow(() -> new IllegalArgumentException("Placeholder node not found"));
@@ -237,6 +347,7 @@ public class SystemIntelService {
         SystemCatalogEntity catalog = catalogService.findById(targetSolarSystemId).orElse(null);
         placeholder.setSolarSystemId(targetSolarSystemId);
         placeholder.setPlaceholder(false);
+        placeholder.setArmedForJump(false);
         placeholder.setPlaceholderLabel(null);
         if (catalog != null) {
             placeholder.setName(catalog.getName());

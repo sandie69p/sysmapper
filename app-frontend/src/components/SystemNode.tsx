@@ -8,6 +8,7 @@ interface SystemNodeProps {
   isLinkingTarget?: boolean
   onNodePointerDown: (e: React.PointerEvent, id: string) => void
   onNodePointerUp: (e: React.PointerEvent, id: string) => void
+  onNodeDoubleClick?: (e: React.MouseEvent, id: string) => void
   onStartLink: (e: React.PointerEvent, id: string) => void
   setNodeRef: (id: string, el: HTMLDivElement | null) => void
 }
@@ -100,6 +101,7 @@ export function SystemNode({
   isLinkingTarget,
   onNodePointerDown,
   onNodePointerUp,
+  onNodeDoubleClick,
   onStartLink,
   setNodeRef,
 }: SystemNodeProps) {
@@ -107,7 +109,7 @@ export function SystemNode({
     id, x, y, systemClass, securityStatus, alias, name,
     statics = [], wandering = [], planets, effect = 'No Effect', shattered = 'none',
     status = 'default', pilotCount = 0, unscannedWhCount = 0, structureCount = 0,
-    placeholder = false, placeholderLabel, sourceSignatureCode,
+    placeholder = false, armedForJump = false, placeholderLabel, sourceSignatureCode,
     isHome, hasStructure, isDanger, badge,
   } = data
 
@@ -131,10 +133,15 @@ export function SystemNode({
     return (
       <div
         ref={(el) => setNodeRef(id, el)}
-        className={`system-node system-node--placeholder ${status !== 'default' ? `system-node--${status}` : ''} ${isLinkingTarget ? 'system-node--link-target' : ''}`.trim()}
+        className={`system-node system-node--placeholder${armedForJump ? ' system-node--placeholder-armed' : ''} ${status !== 'default' ? `system-node--${status}` : ''} ${isLinkingTarget ? 'system-node--link-target' : ''}`.trim()}
         style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}
         onPointerDown={(e) => onNodePointerDown(e, id)}
         onPointerUp={(e) => onNodePointerUp(e, id)}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          onNodeDoubleClick?.(e, id)
+        }}
+        onContextMenu={(e) => e.preventDefault()}
       >
         {ports.map((port) => {
           const posStyle =
@@ -165,6 +172,14 @@ export function SystemNode({
               {sourceSignatureCode}
             </span>
           )}
+          {armedForJump && (
+            <span
+              className="system-node__intel-badge system-node__intel-badge--armed"
+              title="Target attivo per il prossimo salto"
+            >
+              ARMED
+            </span>
+          )}
         </div>
       </div>
     )
@@ -182,6 +197,11 @@ export function SystemNode({
       }}
       onPointerDown={(e) => onNodePointerDown(e, id)}
       onPointerUp={(e) => onNodePointerUp(e, id)}
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        onNodeDoubleClick?.(e, id)
+      }}
+      onContextMenu={(e) => e.preventDefault()}
     >
       {ports.map((port) => {
         const posStyle =

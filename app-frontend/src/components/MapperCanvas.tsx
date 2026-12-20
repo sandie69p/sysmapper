@@ -657,18 +657,18 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     [screenToWorld],
   )
 
-  const handleCanvasPointerUp = useCallback((e: React.PointerEvent) => {
-    const dragged = dragNodeRef.current
-    if (dragged && Math.hypot(e.clientX - dragged.startX, e.clientY - dragged.startY) < 5) {
-      setSelectedNodeId(dragged.id)
-      setSelectedEdgeId(null)
-    }
+  const handleCanvasPointerUp = useCallback(() => {
     dragNodeRef.current = null
     panRef.current = null
     linkRef.current = null
     previewRopeRef.current = null
     setIsPanning(false)
     setLinkingFromId(null)
+  }, [])
+
+  const handleNodeDoubleClick = useCallback((_e: React.MouseEvent, id: string) => {
+    setSelectedNodeId(id)
+    setSelectedEdgeId(null)
   }, [])
 
   const removeConnection = useCallback((id: string) => {
@@ -790,6 +790,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handleCanvasPointerMove}
       onPointerUp={handleCanvasPointerUp}
+      onContextMenu={(e) => e.preventDefault()}
       onClick={() => {
         setSelectedNodeId(null)
         setSelectedEdgeId(null)
@@ -899,18 +900,18 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
                   onClick={(e) => {
                     e.stopPropagation()
                     if (isGate) removeConnection(conn.id)
-                    else {
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    if (!isGate) {
                       setSelectedEdgeId(conn.id)
                       setSelectedNodeId(null)
                     }
                   }}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    removeConnection(conn.id)
-                  }}
+                  onContextMenu={(e) => e.preventDefault()}
                 >
                   <title>
-                    {isGate ? `${meta} — Click per scollegare` : `${meta} — Click: Inspector · Click destro: scollega`}
+                    {isGate ? `${meta} — Click per scollegare` : `${meta} — Doppio click: Inspector`}
                   </title>
                 </path>
                 {(isEol || needsCheck) && (
@@ -921,11 +922,12 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
                     }}
                     className={isEol ? 'mapper-eol-badge' : 'mapper-check-badge'}
                     onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
+                    onDoubleClick={(e) => {
                       e.stopPropagation()
                       setSelectedEdgeId(conn.id)
                       setSelectedNodeId(null)
                     }}
+                    onContextMenu={(e) => e.preventDefault()}
                   >
                     <rect x={-22} y={-10} width={44} height={20} rx={10} />
                     <text x={0} y={3.5} textAnchor="middle">{isEol ? 'EOL' : 'CHECK'}</text>
@@ -945,6 +947,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
             isLinkingTarget={Boolean(linkingFromId && linkingFromId !== node.id)}
             onNodePointerDown={handleNodePointerDown}
             onNodePointerUp={handleNodePointerUp}
+            onNodeDoubleClick={handleNodeDoubleClick}
             onStartLink={handleStartLink}
             setNodeRef={setNodeRef}
           />
@@ -1017,6 +1020,7 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         node={selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null}
         edge={selectedEdgeId ? connections.find((c) => c.id === selectedEdgeId) ?? null : null}
         nodes={nodes}
+        connections={connections}
         activeMapId={activeMapId}
         activeCharacterId={activeCharacterId}
         canMap={mapPermissions.canMap}

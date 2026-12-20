@@ -49,6 +49,7 @@ export interface SystemNodeData {
   unscannedWhCount?: number
   structureCount?: number
   placeholder?: boolean
+  armedForJump?: boolean
   placeholderLabel?: string
   sourceSignatureCode?: string
   isHome?: boolean
@@ -74,6 +75,7 @@ export interface RopeConnection {
   maxExpiresAt?: number
   lastObsAt?: number
   observedState?: WhObservedState
+  sourceSignatureCode?: string
 }
 
 export interface DynamicPort {

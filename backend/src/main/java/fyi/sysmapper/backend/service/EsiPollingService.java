@@ -472,7 +472,7 @@ public class EsiPollingService {
                 : null;
         SystemNodeEntity targetNode = nodeRepo.findBySolarSystemIdAndMapIdScoped(newSystemId, mapId)
                 .orElseGet(() -> {
-                    SystemNodeEntity resolvedPlaceholder = tryResolveSinglePlaceholder(prevNode, newSystemId, mapId);
+                    SystemNodeEntity resolvedPlaceholder = tryResolvePlaceholder(prevNode, newSystemId, mapId);
                     return resolvedPlaceholder != null
                             ? resolvedPlaceholder
                             : createNodeFromCatalogOrEsi(newSystemId, prevNode, mapId);
@@ -482,7 +482,8 @@ public class EsiPollingService {
             String[] pair = {prevNode.getId(), targetNode.getId()};
             Arrays.sort(pair);
             String edgeId = pair[0] + "--" + pair[1];
-            if (!connectionRepo.existsById(edgeId)) {
+            SystemConnectionEntity existingEdge = connectionRepo.findById(edgeId).orElse(null);
+            if (existingEdge == null) {
                 boolean isStargate = prevSystemId != null && catalogService.hasStargateLink(prevSystemId, newSystemId);
                 if (isStargate) {
                     connectionRepo.save(SystemConnectionEntity.builder()
@@ -504,13 +505,19 @@ public class EsiPollingService {
                             .minExpiresAt(now + 4 * HOUR_MS)
                             .maxExpiresAt(now + 24 * HOUR_MS)
                             .lastObsAt(now)
+                            .sourceSignatureCode(targetNode.getSourceSignatureCode())
                             .build());
                 }
+            } else if (targetNode.getSourceSignatureCode() != null
+                    && !targetNode.getSourceSignatureCode().isBlank()
+                    && (existingEdge.getSourceSignatureCode() == null || existingEdge.getSourceSignatureCode().isBlank())) {
+                existingEdge.setSourceSignatureCode(targetNode.getSourceSignatureCode());
+                connectionRepo.save(existingEdge);
             }
         }
     }
 
-    private SystemNodeEntity tryResolveSinglePlaceholder(SystemNodeEntity prevNode, long newSystemId, String mapId) {
+    private SystemNodeEntity tryResolvePlaceholder(SystemNodeEntity prevNode, long newSystemId, String mapId) {
         if (prevNode == null) return null;
         String prevId = prevNode.getId();
         List<String> neighborIds = connectionRepo.findByMapIdScoped(mapId).stream()
@@ -522,11 +529,17 @@ public class EsiPollingService {
         List<SystemNodeEntity> placeholders = nodeRepo.findAllById(neighborIds).stream()
                 .filter(n -> n.isPlaceholder() && mapId.equals(n.getMapId()))
                 .toList();
-        if (placeholders.size() != 1) return null;
+        if (placeholders.isEmpty()) return null;
 
-        SystemNodeEntity ph = placeholders.get(0);
+        SystemNodeEntity ph = placeholders.stream()
+                .filter(SystemNodeEntity::isArmedForJump)
+                .findFirst()
+                .orElse(placeholders.size() == 1 ? placeholders.get(0) : null);
+        if (ph == null) return null;
+
         ph.setSolarSystemId(newSystemId);
         ph.setPlaceholder(false);
+        ph.setArmedForJump(false);
         ph.setPlaceholderLabel(null);
         SystemCatalogEntity catalog = catalogService.findById(newSystemId).orElse(null);
         if (catalog != null) {
@@ -541,7 +554,21 @@ public class EsiPollingService {
             ph.setName("System " + newSystemId);
             ph.setSystemClass(newSystemId >= 31_000_000L && newSystemId < 32_000_000L ? "c3" : "ns");
         }
-        return nodeRepo.save(ph);
+        SystemNodeEntity saved = nodeRepo.save(ph);
+
+        if (saved.getSourceSignatureCode() != null && !saved.getSourceSignatureCode().isBlank()) {
+            String[] pair = {prevId, saved.getId()};
+            Arrays.sort(pair);
+            String edgeId = pair[0] + "--" + pair[1];
+            connectionRepo.findById(edgeId).ifPresent(edge -> {
+                if (edge.getSourceSignatureCode() == null || edge.getSourceSignatureCode().isBlank()) {
+                    edge.setSourceSignatureCode(saved.getSourceSignatureCode());
+                    connectionRepo.save(edge);
+                }
+            });
+        }
+
+        return saved;
     }
 
     private SystemNodeEntity createNodeFromCatalogOrEsi(long solarSystemId, SystemNodeEntity prevNode, String mapId) {

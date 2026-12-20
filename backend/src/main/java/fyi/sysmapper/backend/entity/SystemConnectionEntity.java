@@ -33,4 +33,5 @@ public class SystemConnectionEntity {
     private Long maxExpiresAt;
     private Long lastObsAt;
     private String observedState;
+    private String sourceSignatureCode;
 }

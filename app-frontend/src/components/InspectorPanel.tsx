@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { WH_EFFECT_DETAILS } from '../constants/whEffects'
 import {
+  armWhPlaceholder,
   createWhPlaceholder,
   deleteSystemSignature,
   deleteSystemStructure,
   fetchSystemIntel,
+  mergeWhPlaceholder,
   pasteSystemDscan,
   pasteSystemSignatures,
   resolveWhPlaceholder,
@@ -23,6 +25,7 @@ interface InspectorPanelProps {
   node: SystemNodeData | null
   edge: RopeConnection | null
   nodes: SystemNodeData[]
+  connections: RopeConnection[]
   activeMapId: string
   activeCharacterId: number | null
   canMap: boolean
@@ -67,6 +70,7 @@ export function InspectorPanel({
   node,
   edge,
   nodes,
+  connections,
   activeMapId,
   activeCharacterId,
   canMap,
@@ -241,6 +245,53 @@ export function InspectorPanel({
     }
   }
 
+  const handleArmPlaceholder = async () => {
+    if (!node) return
+    setIntelBusy(true)
+    setIntelError(null)
+    try {
+      await armWhPlaceholder(activeMapId, node.id, activeCharacterId)
+      onRefreshMap()
+    } catch (err) {
+      setIntelError(err instanceof Error ? err.message : 'Errore attivazione target salto')
+    } finally {
+      setIntelBusy(false)
+    }
+  }
+
+  const handleMergePlaceholder = async (targetNodeId: string) => {
+    if (!node) return
+    setIntelBusy(true)
+    setIntelError(null)
+    try {
+      await mergeWhPlaceholder(activeMapId, node.id, targetNodeId, activeCharacterId)
+      onRefreshMap()
+      onClose()
+    } catch (err) {
+      setIntelError(err instanceof Error ? err.message : 'Errore merge segnaposto')
+    } finally {
+      setIntelBusy(false)
+    }
+  }
+
+  const mergeableNeighbors: SystemNodeData[] = (() => {
+    if (!node || !node.placeholder) return []
+    const parentIds = new Set<string>()
+    for (const c of connections) {
+      if (c.a === node.id) parentIds.add(c.b)
+      else if (c.b === node.id) parentIds.add(c.a)
+    }
+    const candidateIds = new Set<string>()
+    for (const c of connections) {
+      if (parentIds.has(c.a) && c.b !== node.id && !parentIds.has(c.b)) {
+        candidateIds.add(c.b)
+      } else if (parentIds.has(c.b) && c.a !== node.id && !parentIds.has(c.a)) {
+        candidateIds.add(c.a)
+      }
+    }
+    return nodes.filter((n) => candidateIds.has(n.id) && !n.placeholder)
+  })()
+
   return (
     <aside
       className="inspector-panel"
@@ -271,6 +322,34 @@ export function InspectorPanel({
             </p>
             {canMap && (
               <>
+                <button
+                  type="button"
+                  className={node.armedForJump ? 'inspector-btn-primary' : 'intel-mini-btn intel-mini-btn--mint'}
+                  style={{ width: '100%', padding: '7px 10px', justifyContent: 'center' }}
+                  disabled={intelBusy || Boolean(node.armedForJump)}
+                  onClick={() => void handleArmPlaceholder()}
+                >
+                  {node.armedForJump ? '● Armed for Next Jump' : 'Arm for Next Jump'}
+                </button>
+                {mergeableNeighbors.length > 0 && (
+                  <div className="inspector-section">
+                    <label className="inspector-section__label">Merge into existing neighbor</label>
+                    <div className="intel-list">
+                      {mergeableNeighbors.map((neighbor) => (
+                        <button
+                          key={neighbor.id}
+                          type="button"
+                          className="intel-resolve-btn"
+                          disabled={intelBusy}
+                          onClick={() => void handleMergePlaceholder(neighbor.id)}
+                        >
+                          <span>Merge into {neighbor.alias || neighbor.name}</span>
+                          <span className="intel-badge intel-badge--wh">{neighbor.systemClass.toUpperCase()}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="inspector-section">
                   <label className="inspector-section__label">Risolvi sistema manualmente</label>
                   <input

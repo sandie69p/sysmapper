@@ -124,6 +124,33 @@ export async function resolveWhPlaceholder(
   return (await res.json()) as SystemNodeData
 }
 
+export async function armWhPlaceholder(
+  mapId: string,
+  nodeId: string,
+  characterId: number | null,
+): Promise<SystemNodeData> {
+  const res = await fetch(
+    `/api/maps/${encodeURIComponent(mapId)}/placeholders/${encodeURIComponent(nodeId)}/arm${charQuery(characterId)}`,
+    { method: 'POST' },
+  )
+  if (!res.ok) throw new Error(`Failed to arm placeholder (${res.status})`)
+  return (await res.json()) as SystemNodeData
+}
+
+export async function mergeWhPlaceholder(
+  mapId: string,
+  nodeId: string,
+  targetNodeId: string,
+  characterId: number | null,
+): Promise<SystemNodeData> {
+  const res = await fetch(
+    `/api/maps/${encodeURIComponent(mapId)}/placeholders/${encodeURIComponent(nodeId)}/merge/${encodeURIComponent(targetNodeId)}${charQuery(characterId)}`,
+    { method: 'POST' },
+  )
+  if (!res.ok) throw new Error(`Failed to merge placeholder (${res.status})`)
+  return (await res.json()) as SystemNodeData
+}
+
 export async function pasteSystemDscan(
   mapId: string,
   systemId: number,
