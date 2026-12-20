@@ -471,7 +471,12 @@ public class EsiPollingService {
                 ? nodeRepo.findBySolarSystemIdAndMapIdScoped(prevSystemId, mapId).orElse(null)
                 : null;
         SystemNodeEntity targetNode = nodeRepo.findBySolarSystemIdAndMapIdScoped(newSystemId, mapId)
-                .orElseGet(() -> createNodeFromCatalogOrEsi(newSystemId, prevNode, mapId));
+                .orElseGet(() -> {
+                    SystemNodeEntity resolvedPlaceholder = tryResolveSinglePlaceholder(prevNode, newSystemId, mapId);
+                    return resolvedPlaceholder != null
+                            ? resolvedPlaceholder
+                            : createNodeFromCatalogOrEsi(newSystemId, prevNode, mapId);
+                });
 
         if (prevNode != null && !prevNode.getId().equals(targetNode.getId())) {
             String[] pair = {prevNode.getId(), targetNode.getId()};
@@ -503,6 +508,40 @@ public class EsiPollingService {
                 }
             }
         }
+    }
+
+    private SystemNodeEntity tryResolveSinglePlaceholder(SystemNodeEntity prevNode, long newSystemId, String mapId) {
+        if (prevNode == null) return null;
+        String prevId = prevNode.getId();
+        List<String> neighborIds = connectionRepo.findByMapIdScoped(mapId).stream()
+                .filter(c -> prevId.equals(c.getNodeA()) || prevId.equals(c.getNodeB()))
+                .map(c -> prevId.equals(c.getNodeA()) ? c.getNodeB() : c.getNodeA())
+                .toList();
+        if (neighborIds.isEmpty()) return null;
+
+        List<SystemNodeEntity> placeholders = nodeRepo.findAllById(neighborIds).stream()
+                .filter(n -> n.isPlaceholder() && mapId.equals(n.getMapId()))
+                .toList();
+        if (placeholders.size() != 1) return null;
+
+        SystemNodeEntity ph = placeholders.get(0);
+        ph.setSolarSystemId(newSystemId);
+        ph.setPlaceholder(false);
+        ph.setPlaceholderLabel(null);
+        SystemCatalogEntity catalog = catalogService.findById(newSystemId).orElse(null);
+        if (catalog != null) {
+            ph.setName(catalog.getName());
+            ph.setSystemClass(catalog.getSystemClass());
+            ph.setSecurityStatus(catalog.getSecurityStatus());
+            ph.setEffect(catalog.getEffect());
+            ph.setShattered(catalog.getShattered());
+            ph.setStaticsJson(catalog.getStaticsJson());
+            ph.setPlanetsJson(catalog.getPlanetsJson());
+        } else {
+            ph.setName("System " + newSystemId);
+            ph.setSystemClass(newSystemId >= 31_000_000L && newSystemId < 32_000_000L ? "c3" : "ns");
+        }
+        return nodeRepo.save(ph);
     }
 
     private SystemNodeEntity createNodeFromCatalogOrEsi(long solarSystemId, SystemNodeEntity prevNode, String mapId) {

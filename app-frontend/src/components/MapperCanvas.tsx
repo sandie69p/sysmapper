@@ -681,6 +681,39 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
     }).catch(() => {})
   }, [activeCharacterId, mapPermissions.canMap])
 
+  const removeNode = useCallback((id: string) => {
+    if (!mapPermissions.canMap) return
+    setNodes((prev) => prev.filter((n) => n.id !== id))
+    setConnections((prev) => prev.filter((c) => c.a !== id && c.b !== id))
+    setSelectedNodeId((curr) => (curr === id ? null : curr))
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
+    fetch(`/api/map/nodes/${encodeURIComponent(id)}?mapId=${encodeURIComponent(activeMapIdRef.current)}${charParam}`, {
+      method: 'DELETE',
+    }).catch(() => {})
+  }, [activeCharacterId, mapPermissions.canMap])
+
+  const refreshMapNow = useCallback(() => {
+    const mapParam = encodeURIComponent(activeMapIdRef.current)
+    const charParam = activeCharacterId ? `&characterId=${encodeURIComponent(activeCharacterId)}` : ''
+    void fetch(`/api/map?mapId=${mapParam}${charParam}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {
+        nodes?: SystemNodeData[]
+        connections?: unknown[]
+        connectedPilots?: ConnectedPilot[]
+        trackKSpaceGates?: boolean
+      } | null) => {
+        if (!data) return
+        setNodes(data.nodes ?? [])
+        setConnections(normalizeConnections(data.connections ?? []))
+        setConnectedPilots(data.connectedPilots ?? [])
+        if (typeof data.trackKSpaceGates === 'boolean') {
+          setTrackKSpaceGates(data.trackKSpaceGates)
+        }
+      })
+      .catch(() => {})
+  }, [activeCharacterId])
+
   const handleUpdateEdge = useCallback((edgeId: string, patch: Partial<RopeConnection>) => {
     dirtyRef.current = true
     setConnections((prev) => prev.map((c) => (c.id === edgeId ? { ...c, ...patch } : c)))
@@ -984,10 +1017,14 @@ export function MapperCanvas({ initialNodes, initialConnections }: MapperCanvasP
         node={selectedNodeId ? nodes.find((n) => n.id === selectedNodeId) ?? null : null}
         edge={selectedEdgeId ? connections.find((c) => c.id === selectedEdgeId) ?? null : null}
         nodes={nodes}
+        activeMapId={activeMapId}
+        activeCharacterId={activeCharacterId}
         canMap={mapPermissions.canMap}
         onUpdateEdge={handleUpdateEdge}
         onApplyShowInfo={handleApplyShowInfo}
         onDisconnectEdge={removeConnection}
+        onDeleteNode={removeNode}
+        onRefreshMap={refreshMapNow}
         onClose={() => {
           setSelectedNodeId(null)
           setSelectedEdgeId(null)

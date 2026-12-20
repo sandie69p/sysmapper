@@ -45,6 +45,12 @@ export interface SystemNodeData {
   shattered?: ShatteredState
   status?: NodeStatus
   pilotCount?: number
+  signatureCount?: number
+  unscannedWhCount?: number
+  structureCount?: number
+  placeholder?: boolean
+  placeholderLabel?: string
+  sourceSignatureCode?: string
   isHome?: boolean
   hasStructure?: boolean
   isDanger?: boolean

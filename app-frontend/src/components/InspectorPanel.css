@@ -331,3 +331,195 @@
 .inspector-btn-danger:hover {
   background: rgba(248, 113, 113, 0.22);
 }
+
+/* ─── Scout Essentials: Tabs, Signatures & D-Scan Structures ─── */
+.inspector-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  background: #090e15;
+}
+
+.inspector-tab {
+  flex: 1;
+  background: transparent;
+  color: #94a3b8;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 5px 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.inspector-tab:hover {
+  color: #f8fafc;
+  background: #131e2c;
+}
+
+.inspector-tab--active {
+  background: rgba(45, 212, 191, 0.14);
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.4);
+}
+
+.intel-paste-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.intel-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.intel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intel-row {
+  background: #070b11;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.intel-row__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.intel-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.intel-age {
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  color: #64748b;
+}
+
+.intel-site {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intel-type {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.intel-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.intel-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+
+.intel-badge--wh { color: #6ee7b7; background: rgba(110, 231, 183, 0.12); border-color: rgba(110, 231, 183, 0.35); }
+.intel-badge--relic { color: #5ec2e6; background: rgba(94, 194, 230, 0.12); border-color: rgba(94, 194, 230, 0.35); }
+.intel-badge--data { color: #f0a429; background: rgba(240, 164, 41, 0.12); border-color: rgba(240, 164, 41, 0.35); }
+.intel-badge--gas { color: #34d399; background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.35); }
+.intel-badge--combat { color: #f87171; background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.35); }
+.intel-badge--ore { color: #fbbf24; background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.35); }
+.intel-badge--unknown { color: #94a3b8; background: rgba(148, 163, 184, 0.12); border-color: rgba(148, 163, 184, 0.28); }
+.intel-badge--struct { color: #f0a429; background: rgba(240, 164, 41, 0.12); border-color: rgba(240, 164, 41, 0.35); }
+
+.intel-mini-btn {
+  background: #131e2c;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.intel-mini-btn:hover:not(:disabled) {
+  border-color: #6ee7b7;
+  color: #6ee7b7;
+}
+
+.intel-mini-btn--mint {
+  border-color: rgba(110, 231, 183, 0.45);
+  color: #6ee7b7;
+}
+
+.intel-mini-btn--danger {
+  margin-left: auto;
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+.intel-empty {
+  font-size: 11.5px;
+  color: #64748b;
+  padding: 10px;
+  text-align: center;
+  background: #070b11;
+  border: 1px dashed rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+}
+
+.intel-error {
+  font-size: 11.5px;
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 7px;
+  padding: 6px 9px;
+}
+
+.intel-resolve-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #070b11;
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.intel-resolve-btn:hover:not(:disabled) {
+  background: #131e2c;
+  border-color: #6ee7b7;
+}

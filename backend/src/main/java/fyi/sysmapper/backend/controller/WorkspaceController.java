@@ -16,6 +16,8 @@ import fyi.sysmapper.backend.repository.MapPermissionRepository;
 import fyi.sysmapper.backend.repository.MapWorkspaceRepository;
 import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
+import fyi.sysmapper.backend.repository.SystemSignatureRepository;
+import fyi.sysmapper.backend.repository.SystemStructureRepository;
 import fyi.sysmapper.backend.service.EsiPollingService;
 import fyi.sysmapper.backend.service.MapPermissionService;
 import fyi.sysmapper.backend.service.SessionOwnerService;
@@ -61,6 +63,8 @@ public class WorkspaceController {
     private final MapPermissionRepository permRepo;
     private final SystemNodeRepository nodeRepo;
     private final SystemConnectionRepository connectionRepo;
+    private final SystemSignatureRepository sigRepo;
+    private final SystemStructureRepository structRepo;
     private final MapPermissionService permissionService;
     private final EsiPollingService esiPollingService;
     private final SessionOwnerService sessionOwnerService;
@@ -223,6 +227,8 @@ public class WorkspaceController {
             s.setConnectedMapId(null);
             sessionRepo.save(s);
         }
+        sigRepo.deleteByMapId(mapId);
+        structRepo.deleteByMapId(mapId);
         connectionRepo.deleteByMapIdScoped(mapId);
         nodeRepo.deleteByMapIdScoped(mapId);
         cleanerRepo.deleteByMapId(mapId);

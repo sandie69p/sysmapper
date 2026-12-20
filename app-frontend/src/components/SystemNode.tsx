@@ -106,7 +106,9 @@ export function SystemNode({
   const {
     id, x, y, systemClass, securityStatus, alias, name,
     statics = [], wandering = [], planets, effect = 'No Effect', shattered = 'none',
-    status = 'default', pilotCount = 0, isHome, hasStructure, isDanger, badge,
+    status = 'default', pilotCount = 0, unscannedWhCount = 0, structureCount = 0,
+    placeholder = false, placeholderLabel, sourceSignatureCode,
+    isHome, hasStructure, isDanger, badge,
   } = data
 
   const isKSpace = systemClass === 'hs' || systemClass === 'ls' || systemClass === 'ns'
@@ -121,9 +123,52 @@ export function SystemNode({
   const isShattered = shattered !== 'none'
   const hasEffect = effect !== 'No Effect'
   const planetEntries = planets ? (Object.entries(planets) as [PlanetType, number][]).filter(([, n]) => n > 0) : []
-  const hasIcons = isHome || hasStructure || isDanger || Boolean(badge)
+  const hasIcons = isHome || hasStructure || isDanger || Boolean(badge) || unscannedWhCount > 0 || structureCount > 0
   const hasWh = statics.length > 0 || wandering.length > 0
-  const hasAnoikDetails = hasEffect || isShattered || planetEntries.length > 0
+  const hasAnoikDetails = !placeholder && (hasEffect || isShattered || planetEntries.length > 0)
+
+  if (placeholder) {
+    return (
+      <div
+        ref={(el) => setNodeRef(id, el)}
+        className={`system-node system-node--placeholder ${status !== 'default' ? `system-node--${status}` : ''} ${isLinkingTarget ? 'system-node--link-target' : ''}`.trim()}
+        style={{ transform: `translate3d(${x}px, ${y}px, 0)` }}
+        onPointerDown={(e) => onNodePointerDown(e, id)}
+        onPointerUp={(e) => onNodePointerUp(e, id)}
+      >
+        {ports.map((port) => {
+          const posStyle =
+            port.side === 'left' || port.side === 'right'
+              ? { top: `${port.offsetPct}%` }
+              : { left: `${port.offsetPct}%` }
+          return (
+            <span
+              key={port.id}
+              data-port-id={port.id}
+              className={`system-node__port system-node__port--${port.side}`}
+              style={posStyle}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                onStartLink(e, id)
+              }}
+              title="Trascina per collegare"
+            />
+          )
+        })}
+        <div className="system-node__identity">
+          <span className="system-node__ph-icon">?</span>
+          <span className="system-node__ph-label">
+            {placeholderLabel || 'Unscanned WH'}
+          </span>
+          {sourceSignatureCode && (
+            <span className="system-node__intel-badge system-node__intel-badge--wh">
+              {sourceSignatureCode}
+            </span>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -222,6 +267,22 @@ export function SystemNode({
                 {hasStructure && <StatusIcon name="structure" className="system-node__icon--amber" title="Friendly Structure" />}
                 {isDanger && <StatusIcon name="danger" className="system-node__icon--danger" title="Hostile / Threat" />}
                 {badge && <span className="system-node__badge" title={`Tag: ${badge}`}>{badge}</span>}
+                {unscannedWhCount > 0 && (
+                  <span
+                    className="system-node__intel-badge system-node__intel-badge--wh"
+                    title={`${unscannedWhCount} signature WH non esplorate`}
+                  >
+                    WH:{unscannedWhCount}
+                  </span>
+                )}
+                {structureCount > 0 && (
+                  <span
+                    className="system-node__intel-badge system-node__intel-badge--struct"
+                    title={`${structureCount} strutture rilevate via D-Scan`}
+                  >
+                    ◆{structureCount}
+                  </span>
+                )}
               </div>
             )}
             {hasWh && (

@@ -47,4 +47,15 @@ public class SystemNodeEntity {
 
     @Column(columnDefinition = "TEXT")
     private String planetsJson;
+
+    @Column(columnDefinition = "boolean default false")
+    @Builder.Default
+    private Boolean placeholder = false;
+
+    private String placeholderLabel;
+    private String sourceSignatureCode;
+
+    public boolean isPlaceholder() {
+        return Boolean.TRUE.equals(placeholder);
+    }
 }

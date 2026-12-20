@@ -32,6 +32,60 @@
   box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.2), 0 8px 24px rgba(0, 0, 0, 0.55);
 }
 
+.system-node--placeholder {
+  border: 1px dashed rgba(110, 231, 183, 0.55);
+  background-color: rgba(11, 17, 24, 0.72);
+}
+
+.system-node__ph-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(110, 231, 183, 0.14);
+  border: 1px solid rgba(110, 231, 183, 0.4);
+  color: #6ee7b7;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.system-node__ph-label {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.system-node__intel-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 3px;
+}
+
+.system-node__intel-badge--wh {
+  color: #6ee7b7;
+  background: rgba(110, 231, 183, 0.12);
+  border: 1px solid rgba(110, 231, 183, 0.35);
+}
+
+.system-node__intel-badge--struct {
+  color: #f0a429;
+  background: rgba(240, 164, 41, 0.12);
+  border: 1px solid rgba(240, 164, 41, 0.35);
+}
+
 .system-node__pilots {
   display: inline-flex;
   align-items: center;

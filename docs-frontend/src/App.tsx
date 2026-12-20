@@ -320,6 +320,28 @@ export function App() {
                 <strong>[M<sub>min</sub>, M<sub>max</sub>]</strong> in tonnes and displays the
                 single-jump limit (<strong>Max Jump</strong>).
               </p>
+              <h3>Scout Essentials: Signatures, Placeholders &amp; D-Scan</h3>
+              <ul>
+                <li>
+                  <strong>Probe Scanner Paste:</strong> Open the <strong>Signatures</strong> tab in
+                  the System Inspector and paste tab-separated Probe Scanner rows (<code>CTRL+A → CTRL+C</code>).
+                  Signatures are classified (<code>WORMHOLE</code>, <code>RELIC</code>, <code>DATA</code>,{' '}
+                  <code>GAS</code>, <code>COMBAT</code>, <code>ORE</code>), timestamped, pruned if
+                  disappeared, and copyable as bookmarks in one click.
+                </li>
+                <li>
+                  <strong>Unscanned WH Placeholders:</strong> Create a dashed placeholder node from
+                  any unlinked wormhole signature via <strong>+ Unscanned Node</strong>. When a
+                  connected pilot jumps through into the new system (or resolves it manually in the
+                  Inspector), the placeholder automatically converts into the real system node.
+                </li>
+                <li>
+                  <strong>D-Scan Structure Detection:</strong> Paste Directional Scan output in the{' '}
+                  <strong>Structures</strong> tab to automatically filter and track Citadels,
+                  Engineering Complexes, Refineries, Control Towers (POS), and Flex structures.
+                  Nodes show compact badges for unscanned wormholes and detected structures.
+                </li>
+              </ul>
             </section>
           )}
 
