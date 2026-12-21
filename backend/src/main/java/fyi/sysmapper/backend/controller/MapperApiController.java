@@ -15,8 +15,8 @@ import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import fyi.sysmapper.backend.repository.SystemSignatureRepository;
 import fyi.sysmapper.backend.repository.SystemStructureRepository;
 import fyi.sysmapper.backend.service.EsiPollingService;
+import fyi.sysmapper.backend.service.MapAccessGuard;
 import fyi.sysmapper.backend.service.MapPermissionService;
-import fyi.sysmapper.backend.service.SessionOwnerService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -55,7 +55,7 @@ public class MapperApiController {
     private final MapWorkspaceRepository mapRepo;
     private final EsiPollingService esiPollingService;
     private final MapPermissionService permissionService;
-    private final SessionOwnerService sessionOwnerService;
+    private final MapAccessGuard accessGuard;
     private final ObjectMapper objectMapper;
 
     @Value("${sysmapper.beta.max-users:100}")
@@ -63,13 +63,6 @@ public class MapperApiController {
 
     @Value("${sysmapper.beta.max-alts-per-session:6}")
     private int maxAltsPerSession;
-
-    private String resolveEffectiveMapId(String mapId, String sessionOwnerId) {
-        if (mapId == null || mapId.isBlank() || "default".equals(mapId.trim())) {
-            return sessionOwnerService.getPersonalDefaultMapId(sessionOwnerId);
-        }
-        return mapId.trim();
-    }
 
     @GetMapping("/health")
     public Map<String, Object> health() {
@@ -94,12 +87,8 @@ public class MapperApiController {
             HttpServletRequest request,
             HttpServletResponse response) {
         esiPollingService.recordFrontendActivity();
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveEffectiveMapId(mapId, ownerId);
-
-        if (!permissionService.canViewMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to view this map");
-        }
+        String resolvedMapId = accessGuard.requireView(
+                mapId, characterId, request, response, "Not authorized to view this map").mapId();
 
         if (!esiPollingService.isMapCleared(resolvedMapId) && nodeRepo.findByMapIdScoped(resolvedMapId).isEmpty()) {
             esiPollingService.seedEmptyMapFromAuthorizedPilots(resolvedMapId);
@@ -169,12 +158,8 @@ public class MapperApiController {
             @RequestBody Map<String, List<Map<String, Object>>> payload,
             HttpServletRequest request,
             HttpServletResponse response) throws Exception {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveEffectiveMapId(mapId, ownerId);
-
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to edit this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to edit this map").mapId();
 
         List<Map<String, Object>> incomingNodes = payload.getOrDefault("nodes", List.of());
         if (!incomingNodes.isEmpty()) {
@@ -253,11 +238,8 @@ public class MapperApiController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveEffectiveMapId(mapId, ownerId);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to edit this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to edit this map").mapId();
         nodeRepo.findById(id).ifPresent(node -> {
             if (resolvedMapId.equals(node.getMapId())) {
                 nodeRepo.deleteById(id);
@@ -273,11 +255,8 @@ public class MapperApiController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveEffectiveMapId(mapId, ownerId);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to edit this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to edit this map").mapId();
         connectionRepo.findById(id).ifPresent(edge -> {
             if (resolvedMapId.equals(edge.getMapId())) {
                 connectionRepo.deleteById(id);
@@ -292,11 +271,7 @@ public class MapperApiController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveEffectiveMapId(mapId, ownerId);
-        if (!permissionService.canClearMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to clear this map");
-        }
+        String resolvedMapId = accessGuard.requireClear(mapId, characterId, request, response).mapId();
         esiPollingService.markMapCleared(resolvedMapId);
         sigRepo.deleteByMapId(resolvedMapId);
         structRepo.deleteByMapId(resolvedMapId);
@@ -307,8 +282,7 @@ public class MapperApiController {
     @GetMapping("/tracker/characters")
     public List<CharacterSessionEntity> listCharacters(HttpServletRequest request, HttpServletResponse response) {
         esiPollingService.recordFrontendActivity();
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        return sessionRepo.findBySessionOwnerIdAndActiveTrue(ownerId);
+        return sessionRepo.findBySessionOwnerIdAndActiveTrue(accessGuard.resolveOwnerId(request, response));
     }
 
     @GetMapping("/characters")
@@ -327,7 +301,7 @@ public class MapperApiController {
             @RequestBody CharacterSessionEntity session,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         CharacterSessionEntity existing = sessionRepo.findById(session.getCharacterId()).orElse(null);
 
         if (existing == null) {
@@ -355,7 +329,7 @@ public class MapperApiController {
             esiPollingService.populateCharacterAffiliation(session);
         }
         if (session.getActiveMapId() == null || session.getActiveMapId().isBlank() || "default".equals(session.getActiveMapId())) {
-            session.setActiveMapId(sessionOwnerService.getPersonalDefaultMapId(ownerId));
+            session.setActiveMapId(accessGuard.personalDefaultMapId(ownerId));
         }
         session.setSessionOwnerId(ownerId);
         session.setActive(true);
@@ -367,12 +341,8 @@ public class MapperApiController {
             @PathVariable Long id,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        CharacterSessionEntity existing = sessionRepo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Character session not found"));
-        if (!ownerId.equals(existing.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to remove this character");
-        }
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        accessGuard.requireOwnedCharacter(id, ownerId);
         sessionRepo.deleteById(id);
     }
 
@@ -382,14 +352,10 @@ public class MapperApiController {
             @RequestBody Map<String, String> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        CharacterSessionEntity session = sessionRepo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Character session not found"));
-        if (!ownerId.equals(session.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        CharacterSessionEntity session = accessGuard.requireOwnedCharacter(id, ownerId);
         String rawMapId = payload.getOrDefault("activeMapId", payload.get("mapId"));
-        String resolvedMapId = resolveEffectiveMapId(rawMapId, ownerId);
+        String resolvedMapId = accessGuard.resolveEffectiveMapId(rawMapId, ownerId);
         if (!permissionService.canViewMap(resolvedMapId, id, ownerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to view this map");
         }
@@ -403,14 +369,10 @@ public class MapperApiController {
             @RequestBody(required = false) Map<String, String> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        CharacterSessionEntity session = sessionRepo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Character session not found"));
-        if (!ownerId.equals(session.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        CharacterSessionEntity session = accessGuard.requireOwnedCharacter(id, ownerId);
         String rawMapId = payload != null ? payload.get("mapId") : null;
-        String resolvedMapId = resolveEffectiveMapId(rawMapId, ownerId);
+        String resolvedMapId = accessGuard.resolveEffectiveMapId(rawMapId, ownerId);
         if (!permissionService.canViewMap(resolvedMapId, id, ownerId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to access this map");
         }
@@ -433,12 +395,8 @@ public class MapperApiController {
             @PathVariable Long id,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        CharacterSessionEntity session = sessionRepo.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Character session not found"));
-        if (!ownerId.equals(session.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        CharacterSessionEntity session = accessGuard.requireOwnedCharacter(id, ownerId);
         session.setConnectedMapId(null);
         return sessionRepo.save(session);
     }

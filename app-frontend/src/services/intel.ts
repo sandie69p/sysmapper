@@ -1,4 +1,5 @@
 import type { SystemNodeData } from '../types/mapper'
+import { apiDelete, apiJson, apiPostJson, charQuery } from './apiClient'
 
 export type SignatureGroupType =
   | 'WORMHOLE'
@@ -40,20 +41,23 @@ export interface SystemIntelResponse {
   structures: SystemStructure[]
 }
 
-function charQuery(characterId: number | null): string {
-  return characterId ? `?characterId=${encodeURIComponent(characterId)}` : ''
-}
+const mapPath = (mapId: string) => `/api/maps/${encodeURIComponent(mapId)}`
+const sysPath = (mapId: string, systemId: number) => `${mapPath(mapId)}/systems/${encodeURIComponent(systemId)}`
 
 export async function fetchSystemIntel(
   mapId: string,
   systemId: number,
   characterId: number | null,
 ): Promise<SystemIntelResponse> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/intel${charQuery(characterId)}`,
-  )
-  if (!res.ok) return { signatures: [], structures: [] }
-  return (await res.json()) as SystemIntelResponse
+  try {
+    return await apiJson<SystemIntelResponse>(
+      `${sysPath(mapId, systemId)}/intel${charQuery(characterId)}`,
+      undefined,
+      'Failed to load intel',
+    )
+  } catch {
+    return { signatures: [], structures: [] }
+  }
 }
 
 export async function pasteSystemSignatures(
@@ -63,92 +67,72 @@ export async function pasteSystemSignatures(
   rawText: string,
   pruneMissing: boolean,
 ): Promise<SystemSignature[]> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/signatures/paste${charQuery(characterId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rawText, pruneMissing }),
-    },
+  const data = await apiPostJson<{ signatures: SystemSignature[] }>(
+    `${sysPath(mapId, systemId)}/signatures/paste${charQuery(characterId)}`,
+    { rawText, pruneMissing },
+    'Failed to parse signatures',
   )
-  if (!res.ok) throw new Error(`Failed to parse signatures (${res.status})`)
-  const data = (await res.json()) as { signatures: SystemSignature[] }
   return data.signatures ?? []
 }
 
-export async function deleteSystemSignature(
+export function deleteSystemSignature(
   mapId: string,
   systemId: number,
   sigId: string,
   characterId: number | null,
 ): Promise<void> {
-  await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/signatures/${encodeURIComponent(sigId)}${charQuery(characterId)}`,
-    { method: 'DELETE' },
-  )
+  return apiDelete(`${sysPath(mapId, systemId)}/signatures/${encodeURIComponent(sigId)}${charQuery(characterId)}`)
 }
 
-export async function createWhPlaceholder(
+export function createWhPlaceholder(
   mapId: string,
   systemId: number,
   characterId: number | null,
   sigCode?: string,
 ): Promise<SystemNodeData> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/placeholders${charQuery(characterId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sigCode ? { sigCode } : {}),
-    },
+  return apiPostJson<SystemNodeData>(
+    `${sysPath(mapId, systemId)}/placeholders${charQuery(characterId)}`,
+    sigCode ? { sigCode } : {},
+    'Failed to create placeholder',
   )
-  if (!res.ok) throw new Error(`Failed to create placeholder (${res.status})`)
-  return (await res.json()) as SystemNodeData
 }
 
-export async function resolveWhPlaceholder(
+export function resolveWhPlaceholder(
   mapId: string,
   nodeId: string,
   solarSystemId: number,
   characterId: number | null,
 ): Promise<SystemNodeData> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/placeholders/${encodeURIComponent(nodeId)}/resolve${charQuery(characterId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ solarSystemId }),
-    },
+  return apiPostJson<SystemNodeData>(
+    `${mapPath(mapId)}/placeholders/${encodeURIComponent(nodeId)}/resolve${charQuery(characterId)}`,
+    { solarSystemId },
+    'Failed to resolve placeholder',
   )
-  if (!res.ok) throw new Error(`Failed to resolve placeholder (${res.status})`)
-  return (await res.json()) as SystemNodeData
 }
 
-export async function armWhPlaceholder(
+export function armWhPlaceholder(
   mapId: string,
   nodeId: string,
   characterId: number | null,
 ): Promise<SystemNodeData> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/placeholders/${encodeURIComponent(nodeId)}/arm${charQuery(characterId)}`,
+  return apiJson<SystemNodeData>(
+    `${mapPath(mapId)}/placeholders/${encodeURIComponent(nodeId)}/arm${charQuery(characterId)}`,
     { method: 'POST' },
+    'Failed to arm placeholder',
   )
-  if (!res.ok) throw new Error(`Failed to arm placeholder (${res.status})`)
-  return (await res.json()) as SystemNodeData
 }
 
-export async function mergeWhPlaceholder(
+export function mergeWhPlaceholder(
   mapId: string,
   nodeId: string,
   targetNodeId: string,
   characterId: number | null,
 ): Promise<SystemNodeData> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/placeholders/${encodeURIComponent(nodeId)}/merge/${encodeURIComponent(targetNodeId)}${charQuery(characterId)}`,
+  return apiJson<SystemNodeData>(
+    `${mapPath(mapId)}/placeholders/${encodeURIComponent(nodeId)}/merge/${encodeURIComponent(targetNodeId)}${charQuery(characterId)}`,
     { method: 'POST' },
+    'Failed to merge placeholder',
   )
-  if (!res.ok) throw new Error(`Failed to merge placeholder (${res.status})`)
-  return (await res.json()) as SystemNodeData
 }
 
 export async function pasteSystemDscan(
@@ -157,27 +141,19 @@ export async function pasteSystemDscan(
   characterId: number | null,
   rawText: string,
 ): Promise<SystemStructure[]> {
-  const res = await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/dscan/paste${charQuery(characterId)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rawText }),
-    },
+  const data = await apiPostJson<{ structures: SystemStructure[] }>(
+    `${sysPath(mapId, systemId)}/dscan/paste${charQuery(characterId)}`,
+    { rawText },
+    'Failed to parse D-Scan',
   )
-  if (!res.ok) throw new Error(`Failed to parse D-Scan (${res.status})`)
-  const data = (await res.json()) as { structures: SystemStructure[] }
   return data.structures ?? []
 }
 
-export async function deleteSystemStructure(
+export function deleteSystemStructure(
   mapId: string,
   systemId: number,
   structureId: string,
   characterId: number | null,
 ): Promise<void> {
-  await fetch(
-    `/api/maps/${encodeURIComponent(mapId)}/systems/${encodeURIComponent(systemId)}/structures/${encodeURIComponent(structureId)}${charQuery(characterId)}`,
-    { method: 'DELETE' },
-  )
+  return apiDelete(`${sysPath(mapId, systemId)}/structures/${encodeURIComponent(structureId)}${charQuery(characterId)}`)
 }

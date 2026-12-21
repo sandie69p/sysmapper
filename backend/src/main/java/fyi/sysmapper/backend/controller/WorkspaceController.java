@@ -18,9 +18,8 @@ import fyi.sysmapper.backend.repository.SystemConnectionRepository;
 import fyi.sysmapper.backend.repository.SystemNodeRepository;
 import fyi.sysmapper.backend.repository.SystemSignatureRepository;
 import fyi.sysmapper.backend.repository.SystemStructureRepository;
-import fyi.sysmapper.backend.service.EsiPollingService;
+import fyi.sysmapper.backend.service.MapAccessGuard;
 import fyi.sysmapper.backend.service.MapPermissionService;
-import fyi.sysmapper.backend.service.SessionOwnerService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -66,16 +65,15 @@ public class WorkspaceController {
     private final SystemSignatureRepository sigRepo;
     private final SystemStructureRepository structRepo;
     private final MapPermissionService permissionService;
-    private final EsiPollingService esiPollingService;
-    private final SessionOwnerService sessionOwnerService;
+    private final MapAccessGuard accessGuard;
 
     @GetMapping("/maps")
     public List<Map<String, Object>> listAccessibleMaps(
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String personalDefaultId = sessionOwnerService.getPersonalDefaultMapId(ownerId);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        String personalDefaultId = accessGuard.personalDefaultMapId(ownerId);
 
         List<Map<String, Object>> output = new ArrayList<>();
         boolean personalTrackGates = mapRepo.findById(personalDefaultId)
@@ -149,7 +147,7 @@ public class WorkspaceController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         String name = payload.get("name") != null ? String.valueOf(payload.get("name")).trim() : "";
         if (name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Map name is required");
@@ -158,10 +156,7 @@ public class WorkspaceController {
         if (ownerCharacterId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ownerCharacterId is required");
         }
-        CharacterSessionEntity ownerSession = sessionRepo.findById(ownerCharacterId).orElse(null);
-        if (ownerSession == null || !ownerId.equals(ownerSession.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        accessGuard.requireOwnedCharacterOrForbidden(ownerCharacterId, ownerId);
 
         MapScopeType scopeType = MapScopeType.PERSONAL;
         if (payload.get("scopeType") != null) {
@@ -208,7 +203,7 @@ public class WorkspaceController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         if ("default".equalsIgnoreCase(mapId) || mapId.startsWith("personal:")) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot delete default personal map");
         }
@@ -216,10 +211,10 @@ public class WorkspaceController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to delete this map");
         }
 
-        String fallbackMapId = sessionOwnerService.getPersonalDefaultMapId(ownerId);
+        String fallbackMapId = accessGuard.personalDefaultMapId(ownerId);
         for (CharacterSessionEntity s : sessionRepo.findByActiveMapId(mapId)) {
             s.setActiveMapId(s.getSessionOwnerId() != null
-                    ? sessionOwnerService.getPersonalDefaultMapId(s.getSessionOwnerId())
+                    ? accessGuard.personalDefaultMapId(s.getSessionOwnerId())
                     : fallbackMapId);
             sessionRepo.save(s);
         }
@@ -242,7 +237,7 @@ public class WorkspaceController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         String name = payload.get("name") != null ? String.valueOf(payload.get("name")).trim() : "";
         if (name.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Group name is required");
@@ -251,10 +246,7 @@ public class WorkspaceController {
         if (ownerCharacterId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ownerCharacterId is required");
         }
-        CharacterSessionEntity ownerSession = sessionRepo.findById(ownerCharacterId).orElse(null);
-        if (ownerSession == null || !ownerId.equals(ownerSession.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        accessGuard.requireOwnedCharacterOrForbidden(ownerCharacterId, ownerId);
 
         String groupId = UUID.randomUUID().toString();
         CustomGroupEntity group = groupRepo.saveAndFlush(CustomGroupEntity.builder()
@@ -281,7 +273,7 @@ public class WorkspaceController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         String inviteCode = payload.get("inviteCode") != null
                 ? String.valueOf(payload.get("inviteCode")).trim().toUpperCase(Locale.ROOT)
                 : "";
@@ -289,10 +281,7 @@ public class WorkspaceController {
         if (inviteCode.isBlank() || characterId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "inviteCode and characterId are required");
         }
-        CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
-        if (session == null || !ownerId.equals(session.getSessionOwnerId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized for this character");
-        }
+        accessGuard.requireOwnedCharacterOrForbidden(characterId, ownerId);
 
         CustomGroupEntity group = groupRepo.findByInviteCode(inviteCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invalid invite code"));
@@ -317,8 +306,8 @@ public class WorkspaceController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = "default".equals(mapId) ? sessionOwnerService.getPersonalDefaultMapId(ownerId) : mapId.trim();
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        String resolvedMapId = accessGuard.resolveEffectiveMapId(mapId, ownerId);
         Long requesterId = characterId != null
                 ? characterId
                 : (payload.get("characterId") instanceof Number n ? n.longValue() : null);
@@ -354,7 +343,7 @@ public class WorkspaceController {
             @RequestParam("characterId") Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
         if (session == null || !ownerId.equals(session.getSessionOwnerId())) {
             return Map.of("personal", true, "corp", false, "alliance", false);
@@ -371,7 +360,7 @@ public class WorkspaceController {
             @RequestParam("characterId") Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
+        String ownerId = accessGuard.resolveOwnerId(request, response);
         CharacterSessionEntity session = sessionRepo.findById(characterId).orElse(null);
         if (session == null || !ownerId.equals(session.getSessionOwnerId())) {
             return List.of();
@@ -400,8 +389,8 @@ public class WorkspaceController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = "default".equals(mapId) ? sessionOwnerService.getPersonalDefaultMapId(ownerId) : mapId;
+        String ownerId = accessGuard.resolveOwnerId(request, response);
+        String resolvedMapId = accessGuard.resolveEffectiveMapId(mapId, ownerId);
 
         MapPermissionService.ResolvedMapPermissions perms =
                 permissionService.resolvePermissions(resolvedMapId, characterId, ownerId);
@@ -430,9 +419,7 @@ public class WorkspaceController {
             @PathVariable String mapId,
             @RequestBody Map<String, Object> payload) {
         Long grantedBy = payload.get("grantedByCharacterId") instanceof Number n ? n.longValue() : null;
-        if (!permissionService.canManagePermissions(mapId, grantedBy)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
-        }
+        accessGuard.requireManagePermissions(mapId, grantedBy);
 
         Long targetId = payload.get("characterId") instanceof Number n ? n.longValue() : null;
         String targetName = payload.get("characterName") != null ? String.valueOf(payload.get("characterName")).trim() : null;
@@ -462,9 +449,7 @@ public class WorkspaceController {
             @PathVariable String mapId,
             @PathVariable Long characterId,
             @RequestParam("requesterCharacterId") Long requesterCharacterId) {
-        if (!permissionService.canManagePermissions(mapId, requesterCharacterId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
-        }
+        accessGuard.requireManagePermissions(mapId, requesterCharacterId);
         permRepo.deleteByMapIdAndCharacterId(mapId, characterId);
         cleanerRepo.deleteByMapIdAndCharacterId(mapId, characterId);
     }
@@ -475,9 +460,7 @@ public class WorkspaceController {
             @PathVariable String mapId,
             @RequestBody Map<String, Object> payload) {
         Long grantedBy = payload.get("grantedByCharacterId") instanceof Number n ? n.longValue() : null;
-        if (!permissionService.canManagePermissions(mapId, grantedBy)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
-        }
+        accessGuard.requireManagePermissions(mapId, grantedBy);
 
         Long targetId = payload.get("characterId") instanceof Number n ? n.longValue() : null;
         String targetName = payload.get("characterName") != null ? String.valueOf(payload.get("characterName")).trim() : null;
@@ -500,9 +483,7 @@ public class WorkspaceController {
             @PathVariable String mapId,
             @PathVariable Long characterId,
             @RequestParam("requesterCharacterId") Long requesterCharacterId) {
-        if (!permissionService.canManagePermissions(mapId, requesterCharacterId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to manage permissions for this map");
-        }
+        accessGuard.requireManagePermissions(mapId, requesterCharacterId);
         cleanerRepo.deleteByMapIdAndCharacterId(mapId, characterId);
     }
 

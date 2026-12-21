@@ -5,8 +5,7 @@ import fyi.sysmapper.backend.entity.SystemSignatureEntity;
 import fyi.sysmapper.backend.entity.SystemStructureEntity;
 import fyi.sysmapper.backend.repository.SystemSignatureRepository;
 import fyi.sysmapper.backend.repository.SystemStructureRepository;
-import fyi.sysmapper.backend.service.MapPermissionService;
-import fyi.sysmapper.backend.service.SessionOwnerService;
+import fyi.sysmapper.backend.service.MapAccessGuard;
 import fyi.sysmapper.backend.service.SystemIntelService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 @RestController
 @RequestMapping("/api/maps")
@@ -35,16 +35,7 @@ public class SystemIntelController {
     private final SystemSignatureRepository sigRepo;
     private final SystemStructureRepository structRepo;
     private final SystemIntelService intelService;
-    private final MapPermissionService permissionService;
-    private final SessionOwnerService sessionOwnerService;
-
-    private String resolveMapId(String mapId, HttpServletRequest request, HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        if (mapId == null || mapId.isBlank() || "default".equals(mapId.trim())) {
-            return sessionOwnerService.getPersonalDefaultMapId(ownerId);
-        }
-        return mapId.trim();
-    }
+    private final MapAccessGuard accessGuard;
 
     @GetMapping("/{mapId}/systems/{systemId}/intel")
     public Map<String, Object> getIntel(
@@ -53,11 +44,8 @@ public class SystemIntelController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canViewMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to view intel on this map");
-        }
+        String resolvedMapId = accessGuard.requireView(
+                mapId, characterId, request, response, "Not authorized to view intel on this map").mapId();
         List<SystemSignatureEntity> signatures = sigRepo.findByMapIdAndSystemIdOrderBySigCodeAsc(resolvedMapId, systemId);
         List<SystemStructureEntity> structures = structRepo.findByMapIdAndSystemIdOrderByCategoryAscStructureNameAsc(resolvedMapId, systemId);
         return Map.of("signatures", signatures, "structures", structures);
@@ -71,15 +59,11 @@ public class SystemIntelController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to edit signatures on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to edit signatures on this map").mapId();
         String rawText = payload.get("rawText") != null ? String.valueOf(payload.get("rawText")) : "";
         boolean pruneMissing = !payload.containsKey("pruneMissing") || Boolean.TRUE.equals(payload.get("pruneMissing"));
-        List<SystemSignatureEntity> updated = intelService.pasteSignatures(resolvedMapId, systemId, rawText, pruneMissing);
-        return Map.of("signatures", updated);
+        return Map.of("signatures", intelService.pasteSignatures(resolvedMapId, systemId, rawText, pruneMissing));
     }
 
     @DeleteMapping("/{mapId}/systems/{systemId}/signatures/{sigId}")
@@ -90,11 +74,8 @@ public class SystemIntelController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to delete signatures on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to delete signatures on this map").mapId();
         sigRepo.findById(sigId).ifPresent(sig -> {
             if (resolvedMapId.equals(sig.getMapId()) && systemId.equals(sig.getSystemId())) {
                 sigRepo.deleteById(sigId);
@@ -110,17 +91,10 @@ public class SystemIntelController {
             @RequestBody(required = false) Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to create placeholders on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to create placeholders on this map").mapId();
         String sigCode = payload != null && payload.get("sigCode") != null ? String.valueOf(payload.get("sigCode")) : null;
-        try {
-            return intelService.createPlaceholder(resolvedMapId, systemId, sigCode);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        return callOrBadRequest(() -> intelService.createPlaceholder(resolvedMapId, systemId, sigCode));
     }
 
     @PostMapping("/{mapId}/placeholders/{nodeId}/resolve")
@@ -131,20 +105,13 @@ public class SystemIntelController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to resolve placeholders on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to resolve placeholders on this map").mapId();
         Long targetSolarSystemId = payload.get("solarSystemId") instanceof Number n ? n.longValue() : null;
         if (targetSolarSystemId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "solarSystemId is required");
         }
-        try {
-            return intelService.resolvePlaceholder(resolvedMapId, nodeId, targetSolarSystemId);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        return callOrBadRequest(() -> intelService.resolvePlaceholder(resolvedMapId, nodeId, targetSolarSystemId));
     }
 
     @PostMapping("/{mapId}/placeholders/{nodeId}/arm")
@@ -154,16 +121,9 @@ public class SystemIntelController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to arm placeholders on this map");
-        }
-        try {
-            return intelService.armPlaceholder(resolvedMapId, nodeId);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to arm placeholders on this map").mapId();
+        return callOrBadRequest(() -> intelService.armPlaceholder(resolvedMapId, nodeId));
     }
 
     @PostMapping("/{mapId}/placeholders/{nodeId}/merge/{targetNodeId}")
@@ -174,16 +134,9 @@ public class SystemIntelController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to merge placeholders on this map");
-        }
-        try {
-            return intelService.mergePlaceholderIntoTarget(resolvedMapId, nodeId, targetNodeId);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to merge placeholders on this map").mapId();
+        return callOrBadRequest(() -> intelService.mergePlaceholderIntoTarget(resolvedMapId, nodeId, targetNodeId));
     }
 
     @PostMapping("/{mapId}/systems/{systemId}/dscan/paste")
@@ -194,14 +147,10 @@ public class SystemIntelController {
             @RequestBody Map<String, Object> payload,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to update structures on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to update structures on this map").mapId();
         String rawText = payload.get("rawText") != null ? String.valueOf(payload.get("rawText")) : "";
-        List<SystemStructureEntity> updated = intelService.pasteDscan(resolvedMapId, systemId, rawText);
-        return Map.of("structures", updated);
+        return Map.of("structures", intelService.pasteDscan(resolvedMapId, systemId, rawText));
     }
 
     @DeleteMapping("/{mapId}/systems/{systemId}/structures/{structureId}")
@@ -212,15 +161,20 @@ public class SystemIntelController {
             @RequestParam(value = "characterId", required = false) Long characterId,
             HttpServletRequest request,
             HttpServletResponse response) {
-        String ownerId = sessionOwnerService.getOrCreateSessionOwnerId(request, response);
-        String resolvedMapId = resolveMapId(mapId, request, response);
-        if (!permissionService.canMapOnMap(resolvedMapId, characterId, ownerId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not authorized to delete structures on this map");
-        }
+        String resolvedMapId = accessGuard.requireMap(
+                mapId, characterId, request, response, "Not authorized to delete structures on this map").mapId();
         structRepo.findById(structureId).ifPresent(st -> {
             if (resolvedMapId.equals(st.getMapId()) && systemId.equals(st.getSystemId())) {
                 structRepo.deleteById(structureId);
             }
         });
+    }
+
+    private static <T> T callOrBadRequest(Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
     }
 }

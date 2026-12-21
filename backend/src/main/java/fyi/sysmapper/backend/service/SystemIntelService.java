@@ -51,6 +51,9 @@ public class SystemIntelService {
     private final SystemConnectionRepository connectionRepo;
     private final SystemCatalogService catalogService;
 
+    private record ParsedSignature(String sigCode, String groupType, String siteName, String strength) {}
+    private record ParsedStructure(String typeName, String structureName, String category, String ticker) {}
+
     @Transactional
     public List<SystemSignatureEntity> pasteSignatures(String mapId, long systemId, String rawText, boolean pruneMissing) {
         if (rawText == null || rawText.isBlank()) {
@@ -58,60 +61,32 @@ public class SystemIntelService {
         }
 
         long now = System.currentTimeMillis();
+        List<ParsedSignature> parsed = parseProbeScan(rawText);
         Set<String> seenCodes = new HashSet<>();
 
-        for (String rawLine : rawText.split("\\r?\\n")) {
-            String line = rawLine.trim();
-            if (line.isBlank()) continue;
-            String[] cols = rawLine.split("\t", -1);
-            if (cols.length < 2) continue;
-
-            String codeCandidate = cols[0].trim().toUpperCase(Locale.ROOT);
-            Matcher m = SIG_CODE_PATTERN.matcher(codeCandidate);
-            if (!m.matches()) continue;
-
-            String sigCode = m.group(1);
-            seenCodes.add(sigCode);
-
-            String scanCategory = cols.length > 1 ? cols[1].trim() : "";
-            String groupRaw = cols.length > 2 ? cols[2].trim() : "";
-            String siteName = cols.length > 3 ? cols[3].trim() : "";
-            String strength = cols.length > 4 ? cols[4].trim() : "";
-
-            // Skip cosmic anomalies if someone pastes everything
-            if (scanCategory.toLowerCase(Locale.ROOT).contains("anomaly")) {
-                seenCodes.remove(sigCode);
-                continue;
-            }
-
-            String groupType = classifySignatureGroup(groupRaw, siteName);
-
+        for (ParsedSignature p : parsed) {
+            seenCodes.add(p.sigCode());
             SystemSignatureEntity entity = sigRepo
-                    .findByMapIdAndSystemIdAndSigCode(mapId, systemId, sigCode)
+                    .findByMapIdAndSystemIdAndSigCode(mapId, systemId, p.sigCode())
                     .orElseGet(() -> SystemSignatureEntity.builder()
                             .id(UUID.randomUUID().toString())
                             .mapId(mapId)
                             .systemId(systemId)
-                            .sigCode(sigCode)
+                            .sigCode(p.sigCode())
                             .scannedAt(now)
                             .build());
 
-            if (!groupType.equals("UNKNOWN") || entity.getGroupType() == null || entity.getGroupType().isBlank()) {
-                entity.setGroupType(groupType);
+            if (!"UNKNOWN".equals(p.groupType()) || entity.getGroupType() == null || entity.getGroupType().isBlank()) {
+                entity.setGroupType(p.groupType());
             }
-            if (!siteName.isBlank()) {
-                entity.setSiteName(siteName);
-            }
-            if (!strength.isBlank()) {
-                entity.setSignalStrength(strength);
-            }
+            if (!p.siteName().isBlank()) entity.setSiteName(p.siteName());
+            if (!p.strength().isBlank()) entity.setSignalStrength(p.strength());
             entity.setUpdatedAt(now);
             sigRepo.save(entity);
         }
 
         if (pruneMissing && !seenCodes.isEmpty()) {
-            List<SystemSignatureEntity> existing = sigRepo.findByMapIdAndSystemIdOrderBySigCodeAsc(mapId, systemId);
-            for (SystemSignatureEntity s : existing) {
+            for (SystemSignatureEntity s : sigRepo.findByMapIdAndSystemIdOrderBySigCodeAsc(mapId, systemId)) {
                 if (!seenCodes.contains(s.getSigCode())) {
                     sigRepo.delete(s);
                 }
@@ -128,9 +103,52 @@ public class SystemIntelService {
         }
 
         long now = System.currentTimeMillis();
+        for (ParsedStructure p : parseDscan(rawText)) {
+            SystemStructureEntity entity = structRepo
+                    .findByMapIdAndSystemIdAndTypeNameAndStructureName(mapId, systemId, p.typeName(), p.structureName())
+                    .orElseGet(() -> SystemStructureEntity.builder()
+                            .id(UUID.randomUUID().toString())
+                            .mapId(mapId)
+                            .systemId(systemId)
+                            .typeName(p.typeName())
+                            .structureName(p.structureName())
+                            .category(p.category())
+                            .build());
+
+            entity.setCategory(p.category());
+            if (p.ticker() != null) entity.setCorporationTicker(p.ticker());
+            entity.setLastSeenAt(now);
+            structRepo.save(entity);
+        }
+
+        return structRepo.findByMapIdAndSystemIdOrderByCategoryAscStructureNameAsc(mapId, systemId);
+    }
+
+    private static List<ParsedSignature> parseProbeScan(String rawText) {
+        List<ParsedSignature> out = new java.util.ArrayList<>();
         for (String rawLine : rawText.split("\\r?\\n")) {
-            String line = rawLine.trim();
-            if (line.isBlank()) continue;
+            if (rawLine.isBlank()) continue;
+            String[] cols = rawLine.split("\t", -1);
+            if (cols.length < 2) continue;
+
+            Matcher m = SIG_CODE_PATTERN.matcher(cols[0].trim().toUpperCase(Locale.ROOT));
+            if (!m.matches()) continue;
+
+            String scanCategory = cols[1].trim();
+            if (scanCategory.toLowerCase(Locale.ROOT).contains("anomaly")) continue;
+
+            String groupRaw = cols.length > 2 ? cols[2].trim() : "";
+            String siteName = cols.length > 3 ? cols[3].trim() : "";
+            String strength = cols.length > 4 ? cols[4].trim() : "";
+            out.add(new ParsedSignature(m.group(1), classifySignatureGroup(groupRaw, siteName), siteName, strength));
+        }
+        return out;
+    }
+
+    private static List<ParsedStructure> parseDscan(String rawText) {
+        List<ParsedStructure> out = new java.util.ArrayList<>();
+        for (String rawLine : rawText.split("\\r?\\n")) {
+            if (rawLine.isBlank()) continue;
             String[] cols = rawLine.split("\t", -1);
             if (cols.length < 3) continue;
 
@@ -142,28 +160,9 @@ public class SystemIntelService {
             if (category == null) continue;
 
             String structureName = name.isBlank() ? typeName : name;
-            String ticker = extractTicker(structureName);
-
-            SystemStructureEntity entity = structRepo
-                    .findByMapIdAndSystemIdAndTypeNameAndStructureName(mapId, systemId, typeName, structureName)
-                    .orElseGet(() -> SystemStructureEntity.builder()
-                            .id(UUID.randomUUID().toString())
-                            .mapId(mapId)
-                            .systemId(systemId)
-                            .typeName(typeName)
-                            .structureName(structureName)
-                            .category(category)
-                            .build());
-
-            entity.setCategory(category);
-            if (ticker != null) {
-                entity.setCorporationTicker(ticker);
-            }
-            entity.setLastSeenAt(now);
-            structRepo.save(entity);
+            out.add(new ParsedStructure(typeName, structureName, category, extractTicker(structureName)));
         }
-
-        return structRepo.findByMapIdAndSystemIdOrderByCategoryAscStructureNameAsc(mapId, systemId);
+        return out;
     }
 
     @Transactional
